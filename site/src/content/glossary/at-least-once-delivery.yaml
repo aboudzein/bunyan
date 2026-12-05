@@ -1,0 +1,27 @@
+en:
+  title: "At-Least-Once Delivery & Idempotency Key"
+  short_intuition: "Guaranteeing every approved wake executes even across crashes, while attaching one order-independent key so retries never duplicate side effects."
+  real_life_example: "Rebuilding the same lease batch `[sig-2, sig-1]` or `[sig-1, sig-2]` sorts IDs first and produces the exact same `IdempotencyKey`, so downstream messaging APIs treat Worker B's retry as the same action."
+  full_explanation: |
+    In-memory callbacks lose critical alerts whenever a worker restarts; blindly retrying without deduplication sends duplicate messages. `bunyan-wake` delivers **at-least-once execution** across durable `WakeLease` records and pairs every lease with a deterministic **`IdempotencyKey`**.
+
+    `derive_idempotency_key` hashes `(scope, target, count, sorted signal_ids)` in canonical sorted order. Re-assembling the same coalesced signals—regardless of arrival or query order—always yields the identical hex key (`idem:<scope>:<target>:<n>:<hash>`).
+
+    Paired with `reclaim_expired` and transactional `claim_lease` state transitions in `SqliteWakeStore`, callers can retry crashed turns confidently without sending the same reply twice.
+
+ar:
+  title: "التسليم المضمون ومفتاح منع التكرار (At-Least-Once & IdempotencyKey)"
+  short_intuition: "ضمان تنفيذ كل استيقاظ معتمد ولو تعطل الخادم، مع ربطه بمفتاح ثابت يمنع تكرار الفعل أو الرسالة عند إعادة المحاولة."
+  real_life_example: "إعادة تجميع الإشارتين `[sig-2, sig-1]` أو `[sig-1, sig-2]` ترتّبهما أولًا وتُخرج نفس `IdempotencyKey` بالضبط، فلا يرسل النظام الرد نفسه مرتين عند إعادة تشغيل العامل B."
+  full_explanation: |
+    استدعاءات الذاكرة المؤقتة تضيع عند أي إعادة تشغيل للعملية، أمّا إعادة المحاولة العشوائية فتُكرّر الرسائل والإجراءات. يجمع `bunyan-wake` بين **At-Least-Once Delivery** (التسليم المضمون مرة واحدة على الأقل حتى لو تعطل العامل) وبين **`IdempotencyKey`** (مفتاح حتمي لمنع التكرار).
+
+    تحسب دالة `derive_idempotency_key` بصمة ثابتة من `(scope, target, count, sorted signal_ids)` بعد ترتيب معرّفات الإشارات أبجديًا. وبفضل هذا الترتيب، ينتج نفس المفتاح دائمًا (`idem:<scope>:<target>:<n>:<hash>`) مهما كان ترتيب وصول الإشارات.
+
+    ومع استعادة العقود المنتهية (`reclaim_expired`) وحفظ العقود في `SqliteWakeStore` داخل معاملة واحدة، يمكن استئناف العمل بعد الأعطال بأمان تام من غير إرسال تنبيهات مكررة.
+
+related:
+  - durable-lease
+  - transactional-outbox
+modules:
+  - wake

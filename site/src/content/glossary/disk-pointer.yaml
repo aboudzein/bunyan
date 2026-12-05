@@ -1,0 +1,28 @@
+en:
+  title: "Lossless DiskPointer"
+  short_intuition: "A lightweight prompt stub pointing to raw, SHA-256-verified bytes on disk so compacted data can always be paged back in."
+  real_life_example: "Evicting a 5,000-token benchmark leaves a compact pointer `ptr:gateway-ops:migration-run-40:obs-alpha-bench`; calling `page_in` restores every byte with `integrity_verified: true`."
+  full_explanation: |
+    Inspired by **MemGPT** virtual context management (Packer et al., 2023), `bunyan-compact` treats the prompt window as bounded **OS RAM** and the persistent `CompactStore` (in-memory or SQLite) as **OS Disk**.
+
+    Evicting an aged `ToolOutput`, pruned belief, or low-score knapsack item never deletes data. The engine computes an inline FIPS 180-4 **SHA-256** digest of the raw content, stores the full `ContextItem`, and leaves a compact `DiskPointer` stub containing pointer ID, token count, and checksum.
+
+    Whenever the agent needs full precision—an exact stack trace line or benchmark table—calling `compact_page_in` verifies the SHA-256 digest and swaps the verbatim text back into `Working` memory without drift.
+
+ar:
+  title: "مؤشّر القرص بدون فقد (Lossless DiskPointer)"
+  short_intuition: "بطاقة إشارة صغيرة تبقى داخل الحوار وتشير إلى النص الكامل المحفوظ على القرص مع بصمة تحقق، لاستعادته متى ما احتجناه حرفيًا."
+  real_life_example: "إخراج تقرير قياس أداء بحجم 5,000 وحدة نصية يترك مكانه معرّفًا صغيرًا مثل `ptr:gateway-ops:migration-run-40:obs-alpha-bench`؛ واستدعاء `page_in` يعيد النص الأصلي كاملًا مع `integrity_verified: true`."
+  full_explanation: |
+    على غرار نظام الذاكرة الافتراضية في **MemGPT** (2023)، يتعامل `bunyan-compact` مع نافذة النموذج كذاكرة تشغيل محدودة (**RAM**)، ومع مخزن `CompactStore` (في الذاكرة أو في **SQLite**، قاعدة بيانات محلية في ملف واحد) كقرص صلب دائم (**Disk**).
+
+    الإخراج من النافذة هنا **لا يحذف شيئًا**: يحسب المحرّك بصمة رقمية **SHA-256** (تحقق رياضي من سلامة النص) للمحتوى الخام، ويحفظ العنصر كاملًا في المخزن، ويضع في الحوار فقط بطاقة `DiskPointer` صغيرة تضم المعرّف وحجم الوحدات والبصمة.
+
+    ومتى ما احتاج الوكيل سطرًا دقيقًا من سجل أخطاء أو جدول قياس قديم، يستدعي `compact_page_in` ليعيد النص الأصلي كلمة بكلمة بعد التحقق من تطابق البصمة الرقمية.
+
+related:
+  - observation-masking
+  - epistemic-pruning
+  - knapsack-selection
+modules:
+  - compact

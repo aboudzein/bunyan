@@ -29,7 +29,7 @@ const arUrl = `${SITE_ORIGIN}${withBase('/ar/glossary/')}`;
       <div>
         <h1>المعجم التقني</h1>
         <p class="muted glossary-sub">
-          {entries.length} بطاقة مفاهيم ثنائية اللغة بالعربية والإنجليزية — تبدأ بالحدس المباشر والمثال الواقعي قبل التفاصيل الرياضية.
+          {entries.length} بطاقة مفاهيم ثنائية اللغة بالعربية والإنجليزية — تشرح الفكرة ببساطة مع مثال واقعي قبل التفاصيل التقنية.
         </p>
       </div>
       <LangSwitch lang="ar" enHref={withBase('/glossary/')} arHref={withBase('/ar/glossary/')} />
@@ -37,6 +37,10 @@ const arUrl = `${SITE_ORIGIN}${withBase('/ar/glossary/')}`;
 
     <p class="glossary-meta-links muted">
       <a href={withBase('/ar/revision/')}>اقرأ وحدة المراجعة ←</a>
+      <span> · </span>
+      <a href={withBase('/ar/compact/')}>وحدة الضغط ←</a>
+      <span> · </span>
+      <a href={withBase('/ar/wake/')}>وحدة اليقظة ←</a>
       <span> · </span>
       <a href={withBase('/glossary.json')}>واجهة JSON العامة (<code dir="ltr">/bunyan/glossary.json</code>)</a>
     </p>

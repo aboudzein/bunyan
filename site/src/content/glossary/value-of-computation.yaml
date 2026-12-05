@@ -1,0 +1,29 @@
+en:
+  title: "Value of Computation (VoC)"
+  short_intuition: "Treating every agent wake-up as a cost-benefit trade-off: only wake when the loss avoided by acting now beats the interruption cost."
+  real_life_example: "At 2:30 AM, a non-urgent VIP message (`NetValue = -9.97`) sleeps until 7:00 AM, whereas a live outage `SystemAlert` (`NetValue = +3.42`) wakes immediately."
+  full_explanation: |
+    Grounded in **Russell & Wefald (1989, 1991)** and **Horvitz (1987, 1989)** (*Bounded Rationality* & metareasoning), `bunyan-wake` models waiting as exponential decay in stakes `V`: `DelayLoss(V, dt, tau) = V * (1 - exp(-dt / tau))`.
+
+    The engine multiplies `DelayLoss` by calibrated action probability `p_eff` and subtracts `WakeCost`: `NetValue = p_eff * DelayLoss(V, dt, tau) - WakeCost`.
+
+    If `NetValue >= theta_eff`, the agent gets a `WakeNow` lease immediately. If quiet hours suppress routine value, it produces `DeferUntil(next_morning)`. Otherwise, the signal feeds the Leaky Integrate-and-Fire bucket to see whether nearby messages accumulate enough combined urgency.
+
+ar:
+  title: "قيمة الحساب والتفكير (Value of Computation / VoC)"
+  short_intuition: "معاملة إيقاظ الوكيل كقرار اقتصادي واضح: لا توقظه إلّا إذا كانت الخسارة التي نمنعها الآن أكبر من تكلفة الإيقاظ."
+  real_life_example: "عند الساعة 2:30 فجرًا، رسالة عادية تؤجَّل للساعة 7:00 صباحًا (`NetValue = -9.97` صافي فائدة سالب)، بينما تنبيه عطل حرج `SystemAlert` يوقظ الوكيل فورًا (`NetValue = +3.42`)."
+  full_explanation: |
+    تطبيقًا لنظريات العقلانية المحدودة (**Horvitz 1987** و**Russell & Wefald 1989**)، يقيس `bunyan-wake` ثمن التأخير `DelayLoss` عبر دالة أسّية: `DelayLoss(V, dt, tau) = V * (1 - exp(-dt / tau))`، حيث `V` هي خطورة الموقف و`tau` سرعة تدهوره مع التأخر `dt`.
+
+    بعدها يضرب `DelayLoss` في احتمال أن يكون هناك فعل مطلوب فعلًا (`p_eff`) ويطرح تكلفة الإيقاظ `WakeCost`: `NetValue = p_eff * DelayLoss - WakeCost`.
+
+    إذا كانت النتيجة صافية وموجبة فوق العتبة (`NetValue >= theta_eff`)، يصدر قرار `WakeNow` (استيقظ الآن). وإذا كانت فترة هدوء ليلي تغلبت على رسالة غير طارئة، يصدر `DeferUntil` (أجّل للصباح)، وإلا تدخل الإشارة سلة التجميع لتنتظر رفيقاتها.
+
+related:
+  - salience-cascade
+  - interrupt-cost
+  - leaky-integrate-and-fire
+  - no-reply-calibration
+modules:
+  - wake

@@ -1,0 +1,29 @@
+en:
+  title: "Anti-Drift Checkpoint"
+  short_intuition: "Building fresh session checkpoints directly from stored raw items and blocking summaries-of-summaries."
+  real_life_example: "Calling `compile_checkpoint_with_summarizer` on an existing `Summary` item (`generation = 1`) fails immediately with `RecursiveSummaryDrift` instead of blurring exact numbers."
+  full_explanation: |
+    When an LLM summarizes a previous summary (`H -> Z1 -> Z2 -> ... -> Zg`), the **Data Processing Inequality** (`I(H; Y) >= I(Z1; Y) >= ... >= I(Zg; Y)`) guarantees that lost precision can never return—edge constraints, thresholds, and negative rules erode monotonically like a game of telephone.
+
+    `bunyan-compact` prevents recursive drift structurally. First, `compile_checkpoint` assembles cold-reset Markdown checkpoints directly from persistent raw records organized into `system_rules`, `active_constraints`, `open_conflicts`, `active_tasks`, `recent_turns`, and `evicted_pointers`—needing **zero prose generation** by default.
+
+    Second, whenever an optional `Summarizer` is used, `validate_anti_drift` enforces `summary_generation == 0 && kind != ItemKind::Summary`, guaranteeing every generated digest stays anchored directly to original source evidence (`generation <= 1`).
+
+ar:
+  title: "نقطة الحفظ المضادّة للانجراف (Anti-Drift Checkpoint)"
+  short_intuition: "بناء ملف استئناف الجلسة من السجلات الأصلية مباشرة، ومنع تلخيص ملخّص سابق حتى لا تتآكل الدقّة والأرقام مع التكرار."
+  real_life_example: "تمرير عنصر نوعه `Summary` (`generation = 1`) إلى دالة التلخيص يُرفض فورًا بخطأ `RecursiveSummaryDrift` (انجراف التلخيص المتكرّر) حمايةً للقيود الدقيقة."
+  full_explanation: |
+    عندما يأخذ نموذج لغوي ملخّصًا سابقًا ليلخّصه من جديد (`H -> Z1 -> Z2 -> ...`)، تنص قاعدة **Data Processing Inequality** (متباينة معالجة البيانات) على أن أي تفصيل يضيع في خطوة لا يعود أبدًا في الخطوة التالية—تمامًا مثل لعبة نقل الكلام حيث تتشوّه الأرقام والشروط الدقيقة جولة بعد جولة.
+
+    يعالج `bunyan-compact` هذا الانجراف بقاعدتين صارمتين: أولًا، يبني `compile_checkpoint` ملف الحفظ (`Checkpoint`) مباشرة من العناصر الأصلية المرتبة في أقسام واضحة (`system_rules` القواعد الثابتة، `active_constraints` القيود النشطة، `open_conflicts` التعارضات المفتوحة، `active_tasks` المهام النشطة، مع فهرس `evicted_pointers`) **بدون أي تلخيص نثري** كخيار افتراضي.
+
+    ثانيًا، حتى لو استُخدم ملخّص اختياري (`Summarizer`)، تفحص دالة `validate_anti_drift` أن كل عنصر داخل إليه خام أصلي (`summary_generation == 0`) وليس ملخّصًا سابقًا، ليبقى كل ملخّص من الجيل الأول فقط ومربوطًا بمصادره الأصلية.
+
+related:
+  - information-bottleneck
+  - kv-cache-stratification
+  - prefix-stability
+  - disk-pointer
+modules:
+  - compact

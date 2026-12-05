@@ -1,0 +1,28 @@
+en:
+  title: "Context Rot"
+  short_intuition: "Model accuracy collapsing mid-session not from hitting the max token limit, but from noisy distractors crowding out true facts."
+  real_life_example: "An agent fails a simple deployment task at 90k tokens—well below a 200k limit—because five old error logs and an obsolete config keep pulling attention away from the active spec."
+  full_explanation: |
+    Research on long-context transformers (*Context Rot*, Chroma Research, 2025; *Lost in the Middle*, Liu et al., 2023) shows two empirical effects: attention degrades non-monotonically as distracting passages accumulate, and facts buried in the middle of verbose logs lose recall compared to the start and end of a prompt.
+
+    Crucially, **semantic distractors**—passages from superseded designs or failed experiments that share keywords with the active task—degrade reasoning far worse than raw length alone.
+
+    `bunyan-compact` attacks Context Rot from both angles: it removes outdated claims (`Epistemic Pruning`) and bulky tool traces (`Observation Masking`), then organizes survivors into stable layers from rules at the head to recent turns and cues at the tail.
+
+ar:
+  title: "تدهور السياق (Context Rot)"
+  short_intuition: "تراجع دقّة النموذج اللغوي وسط الجلسة ليس لأن الحدّ الأقصى للنص امتلأ، بل لأن النصوص المشتّتة والقديمة تزاحم الحقائق الصحيحة."
+  real_life_example: "يفشل الوكيل في مهمة نشر بسيطة عند 90 ألف وحدة نصية رغم أن نافذته تسع 200 ألف، لأن سجلات أخطاء قديمة وإعدادات ملغاة تشغله عن المواصفة الحالية."
+  full_explanation: |
+    بيّنت أبحاث *Context Rot* (تدهور السياق، 2025) و*Lost in the Middle* (الضياع في المنتصف، 2023) ظاهرتين واضحتين: دقّة الاستدلال تهبط كلّما تراكمت الفقرات المشوّشة، والتفاصيل المدفونة في وسط سجل طويل تفقد كثيرًا من انتباه النموذج مقارنة ببداية النص ونهايته.
+
+    الأخطر هنا هو **المشتّتات الدلالية** (`semantic distractors`: فقرات من خطط سابقة تحمل كلمات مشابهة جدًا للخطة الجديدة لكنّها لم تعد صحيحة). وجودها جنبًا إلى جنب مع القرار الحالي يدفع النموذج أحيانًا لتكرار الخطأ القديم.
+
+    يعالج `bunyan-compact` هذه المشكلة بخطوتين متكاملتين: إخراج الحقائق الملغاة والسجلات الضخمة من النافذة مع حفظها على القرص، ثم ترتيب العناصر المتبقية في طبقات واضحة تضع القواعد الثابتة في البداية وآخر التحديثات في النهاية.
+
+related:
+  - epistemic-pruning
+  - observation-masking
+  - anti-drift-checkpoint
+modules:
+  - compact

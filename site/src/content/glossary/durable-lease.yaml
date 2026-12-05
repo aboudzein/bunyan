@@ -1,0 +1,28 @@
+en:
+  title: "Durable Wake Lease"
+  short_intuition: "A persistent, TTL-fenced execution ticket ensuring crashed worker turns get reclaimed safely without letting zombie workers commit late."
+  real_life_example: "Worker A claims `lease-0007` with a 300s TTL and stalls; at `t + 360s` Worker A's late commit fails with `LeaseExpired`, while Worker B reclaims the lease (`attempt = 2`) with the exact same `idempotency_key`."
+  full_explanation: |
+    Separating *deciding to wake* from *executing the reasoning turn* prevents lost alerts when processes crash or run out of memory (`OOM`). `bunyan-wake` writes every wake decision as an explicit **`WakeLease`** starting in `Pending` (`attempt = 0`).
+
+    When a runner calls `claim_lease(now, ttl)`, the state transitions atomically to `Claimed` with `attempt += 1` and a hard fence `expires_at = now + ttl`. Any stalled worker attempting `commit_outcome` at or after `expires_at` is rejected with `LeaseExpired` so two workers can never corrupt shared outcomes.
+
+    `reclaim_expired` moves timed-out leases back to `Pending` so another worker can retry cleanly—preserving the exact `IdempotencyKey` for safe downstream deduplication.
+
+ar:
+  title: "عقد الاستيقاظ المحفوظ (Durable Wake Lease)"
+  short_intuition: "تذكرة تشغيل محفوظة بمهلة زمنية (`TTL`) تحمي المهام إذا تعطل العامل في المنتصف، وتمنع العامل المتأخر من الكتابة بعد انتهاء مهلته."
+  real_life_example: "العامل A يستلم العقد `lease-0007` بمهلة 300 ثانية ثم يعلق؛ عند الثانية 360 يُرفض تسليمه المتأخر بخطأ `LeaseExpired` (انتهت المهلة)، بينما يستردّ العامل B العقد نفسه (`attempt = 2`) بنفس مفتاح منع التكرار."
+  full_explanation: |
+    فصل قرار الاستيقاظ عن تنفيذ المهمة نفسها يحمي التنبيهات الحرجة إذا انهار العامل فجأة أو نفدت ذاكرته (`OOM`). يحفظ `bunyan-wake` كل قرار استيقاظ في سجل دائم اسمه **`WakeLease`** (عقد استيقاظ) يبدأ بحالة `Pending` (`attempt = 0`: قيد الانتظار).
+
+    عند استلام العقد عبر `claim_lease(now, ttl)`، ينتقل إلى `Claimed` (محجوز لعامل) مع عداد المحاولة ووقت انتهاء صارم `expires_at = now + ttl`. أي عامل يتأخر ويحاول استدعاء `commit_outcome` بعد `expires_at` يُمنع بخطأ `LeaseExpired` (سياج يمنع العمال المتأخرين من تخريب الحالة).
+
+    وإذا تعطل العامل الأول، تعيد `reclaim_expired` العقد إلى `Pending` ليأخذه عامل آخر ويكمله بنفس `IdempotencyKey` (مفتاح منع التكرار).
+
+related:
+  - at-least-once-delivery
+  - leaky-integrate-and-fire
+  - hexagonal-port
+modules:
+  - wake

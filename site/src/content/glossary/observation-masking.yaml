@@ -1,0 +1,28 @@
+en:
+  title: "Observation Masking"
+  short_intuition: "Replacing huge, old tool logs with tiny disk-reference stubs instead of asking an LLM to summarize them."
+  real_life_example: "A 7,200-token compiler log from turn 8 shrinks to an 88-token `[masked: 7,200 tokens, ref ptr:...]` stub while the raw log stays untouched on disk."
+  full_explanation: |
+    In long coding sessions, context bloat comes mostly from verbose `ToolOutput` dumps (test logs, compiler errors, `grep` output) rather than reasoning turns. Research in *The Complexity Trap* (JetBrains Research & TU Munich, NeurIPS 2025) showed that hiding old tool outputs behind compact placeholders cuts token cost by roughly half with zero LLM summarization calls.
+
+    Unlike token-dropping techniques (such as LLMLingua) that delete individual words across prose and can silently break `!=`, port numbers, or flags, **Observation Masking** operates strictly at item granularity. Anything inside the recent sliding window `W` stays verbatim; older `ToolOutput` items over the size threshold turn into uniform stubs pointing to `DiskPointer` records.
+
+    In `bunyan-compact`, Stage A applies this deterministically (`default = []`, zero I/O) and conserves exact token accounting: `tokens_after + delta_mask + delta_epistemic == tokens_before`.
+
+ar:
+  title: "إخفاء مخرجات الأدوات القديمة (Observation Masking)"
+  short_intuition: "استبدال سجلات الأدوات الضخمة والقديمة ببطاقة صغيرة تحيل إلى مكانها على القرص بدل تلخيصها بنموذج لغوي."
+  real_life_example: "سجل اختبار من 7,200 وحدة نصية (`tokens`: وحدات النص التي يحاسب عليها النموذج) من جولة قديمة يتحوّل إلى سطر مختصر بحجم 88 وحدة، مع بقاء النص الأصلي محفوظًا بالكامل على القرص."
+  full_explanation: |
+    في جلسات البرمجة الطويلة، أغلب تضخّم الذاكرة النشطة لا يأتي من كلام المستخدم أو المساعد، بل من `ToolOutput` (مخرجات الأدوات مثل سجلات الاختبار والترجمة والبحث). أظهرت ورقة *The Complexity Trap* (2025) أن إخفاء مخرجات الأدوات الأقدم من نافذة زمنية محددة خلف بطاقة مرجعية يوفّر نحو نصف التكلفة من دون استدعاء نموذج لغوي للتلخيص.
+
+    وعلى عكس حذف الكلمات المتفرّقة داخل الجمل—الذي قد يشطب رمز `!=` أو رقم منفذ مهم—يعمل أسلوب **Observation Masking** (إخفاء المخرجات القديمة) على مستوى العنصر الكامل فقط: العناصر داخل النافذة الحديثة `W` تبقى كما هي حرفيًا، والعناصر الأقدم والأكبر من الحدّ تتحوّل إلى سطر إشارة (`stub`) مربوط بسجل `DiskPointer` (مؤشّر قرص يحفظ النص الأصلي).
+
+    في `bunyan-compact`، تنفّذ المرحلة الأولى `Stage A` هذا الإجراء بشكل حتمي بالكامل وبصفر عمليات إدخال وإخراج، مع معادلة حسابية دقيقة: مجموع الوحدات المتبقية والمخفية يساوي تمامًا المجموع الأصلي.
+
+related:
+  - disk-pointer
+  - epistemic-pruning
+  - context-rot
+modules:
+  - compact

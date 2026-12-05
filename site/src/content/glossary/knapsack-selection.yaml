@@ -1,0 +1,28 @@
+en:
+  title: "Modified Greedy 0/1 Knapsack"
+  short_intuition: "Packing the highest-value context items into a strict token budget while guarding against tiny fillers blocking big wins."
+  real_life_example: "If 90 tokens remain and a tiny 2-token stub slightly beats a 90-token `TaskState` on value-per-token, checking `{anchor}` alone beats naive greedy sorting by 40x."
+  full_explanation: |
+    Once mandatory pinned items (`SystemRule`, `Contested` beliefs, explicit pins, and recent turns) reserve space inside budget `B`, Stage B must pack surviving candidates into the remaining capacity `B_rem`—a classic **0/1 Knapsack** optimization problem.
+
+    Pure density-greedy sorting by `rho(x) = V(x) / tokens(x)` runs fast in `O(n log n)` time, but suffers a well-known pathology: one tiny high-density item can consume just enough space to lock out a large high-value item (`TaskState` or `Decision`), yielding arbitrarily poor total utility.
+
+    Following Martello & Toth (1990), `bunyan-compact` runs **Modified Density-Greedy**: it computes the greedy packing `S_greedy`, checks the single highest-value feasible item `{x_best}`, and returns whichever scores higher—guaranteeing `V >= 0.5 * OPT` in `O(n log n)` time with zero dynamic-programming blowup.
+
+ar:
+  title: "خوارزمية الحقيبة المعدّلة (Modified Greedy 0/1 Knapsack)"
+  short_intuition: "ترتيب واختيار العناصر الأعلى فائدة ضمن ميزانية الوحدات النصية المحددة، مع حماية تمنع عنصرًا صغيرًا من إغلاق الباب أمام عنصر كبير أهم منه."
+  real_life_example: "لو تبقّت 90 وحدة في الميزانية وكان أمامنا سجل صغير بحجم وحدتين وآخر مهم `TaskState` (حالة المهمة) بحجم 90 وحدة، تكتشف الخوارزمية المعدّلة أن أخذ العنصر الكبير وحده أفضل بـ 40 ضعفًا."
+  full_explanation: |
+    بعد حجز مكان العناصر المثبّتة أولًا (مثل القواعد الثابتة والنزاعات المفتوحة وآخر الجولات)، يتبقّى من الميزانية حجم `B_rem` يحتاج لاختيار أفضل توليفة ممكنة—وهذه مسألة **0/1 Knapsack** (مسألة الحقيبة الثنائية: إما أخذ العنصر كاملًا أو تركه).
+
+    الطريقة السريعة المعتادة ترتّب العناصر حسب الكثافة `rho(x) = V(x) / tokens(x)` (الفائدة مقسومة على عدد الوحدات)، لكنّها قد تقع في فخ معروف: يدخل عنصر صغير بكثافة عالية فيحجز وحدتين ويجعل المساحة المتبقية 88 فقط، فتمنع دخول عنصر ضخم شديد الأهمية حجمه 90.
+
+    لحل ذلك دون بطء البرمجة الديناميكية (`DP`)، يستخدم `bunyan-compact` طريقة **Modified Density-Greedy** (الجشع المعدّل): يقارن بين الحزمة الناتجة عن الترتيب بالكثافة وبين أفضل عنصر منفرد يسع الميزانية، ويختار الأعلى قيمة—ما يضمن على الأقل نصف القيمة المثالية (`>= 0.5 * OPT`) بزمن سريع جدًا `O(n log n)`.
+
+related:
+  - information-bottleneck
+  - epistemic-pruning
+  - disk-pointer
+modules:
+  - compact

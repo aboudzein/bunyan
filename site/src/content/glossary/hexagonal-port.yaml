@@ -10,20 +10,21 @@ en:
     Across all Bunyan pillars, isolating pure math behind hexagonal ports keeps every core crate readable from first principles, deterministic, and trivial to embed anywhere.
 
 ar:
-  title: "المنفذ السداسي (Hexagonal Port)"
-  short_intuition: "واجهة عزل نظيفة تُبقي منطق المجال خالصًا ومستقلًا تمامًا عن قواعد البيانات والشبكات."
-  real_life_example: "تسمح سمة `RevisionStore` لتشغيل منطق `bunyan-revision` في الذاكرة داخل الاختبارات أو على SQLite في الإنتاج دون تعديل سطر واحد من اللبّ."
+  title: "واجهة الفصل السداسية (Hexagonal Port)"
+  short_intuition: "واجهة فاصلة تُبقي المنطق الأساسي نقيًا 100% ومستقلًا عن قواعد البيانات والملفات والشبكة."
+  real_life_example: "واجهة `RevisionStore` (مخزن المراجعة) تسمح بتشغيل نفس حسابات `bunyan-revision` داخل الذاكرة في الاختبارات أو فوق `SQLite` في الإنتاج بدون تغيير سطر واحد من اللبّ."
   full_explanation: |
-    في العمارة السداسية (المنافذ والمحوّلات)، يقف منطق المجال في المركز دون أن يعرف شيئًا عن مشغّلات قواعد البيانات أو بروتوكولات الشبكة. يكتفي اللبّ بتعريف **منفذ** (`Port`)—مثل السمة `RevisionStore` في Rust—يحدّد العمليات المطلوبة للحفظ والاسترجاع فقط.
+    في هندسة المنافذ والمحوّلات (**Hexagonal Architecture**)، يقف منطق البرنامج في الوسط من غير أن يعرف أي شيء عن مشغّلات قواعد البيانات أو مقابس الشبكة. يكتفي اللبّ بتعريف **منفذ (`Port`)**—على شكل `trait` (واجهة خصائص في Rust) مثل `RevisionStore` أو `CompactStore` أو `WakeStore`—يصف فقط ما يحتاجه من عمليات حفظ وقراءة.
 
-    أمّا التنفيذات الفعلية (**المحوّلات / Adapters**) فتُركَّب من الخارج: لدينا `InMemoryRevisionStore` للعمل الخالص داخل الذاكرة والاختبارات السريعة، و`SqliteRevisionStore` للتخزين الدائم خلف ميزة اختيارية.
+    أمّا المنفّذات الفعلية (**المحوّلات / `Adapters`**) فتُركّب من الخارج: `InMemory...Store` يعمل في الذاكرة بلا أي ملفات أو شبكة للاختبارات السريعة، و`Sqlite...Store` يعمل على **SQLite** (قاعدة بيانات محلية في ملف واحد) بوضع **WAL** (وضع كتابة سريع وآمن) خلف خيار تفعيل اختياري.
 
-    هذا التصميم موحّد عبر كل حزم «بنيان»، ليبقى اللبّ الرياضي سهل القراءة والتحقّق وخاليًا من التبعيّات الثقيلة.
+    في كل حُزَم «بُنيان»، هذا الفصل يجعل النواة سهلة القراءة والتحقّق ويمكن دمجها داخل أي نظام بسهولة.
 
 related:
   - cargo-feature-flag
   - transactional-outbox
   - doyle-tms
+  - durable-lease
 modules:
   - revision
   - mnemonic

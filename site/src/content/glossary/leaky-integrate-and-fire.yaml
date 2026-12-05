@@ -1,0 +1,28 @@
+en:
+  title: "Leaky Integrate-and-Fire (LIF) Coalescing"
+  short_intuition: "Collecting rapid chat fragments in a slowly leaking accumulator so the agent wakes once for the whole thought instead of four separate times."
+  real_life_example: "Four colleague messages spaced 30 seconds apart (`\"hey\"`, `\"quick question\"`, `\"about the queue\"`, `\"can you check?\"`) charge potential `U` from `0.78 -> 1.55 -> 2.30 -> 3.04 >= 2.71` and fire ONE lease."
+  full_explanation: |
+    In human chat, one idea routinely arrives broken across three to five quick messages. Based on **Lapicque's (1907)** *Leaky Integrate-and-Fire* neuron model and *Event-Triggered Control* (Tabuada, 2007), each `(ScopeId, TargetId)` bucket maintains a membrane potential `U(t)`:
+
+    `U(t_i) = U(t_{i-1}) * exp(-(t_i - t_{i-1}) / tau_leak) + p_eff * DelayLoss_i`
+
+    Small messages decay slowly over `tau_leak = 1800 s` when silence stretches out, or add up rapidly during a real burst until `U >= WakeCost + theta_eff`. A `900 s` (`15 min`) max-wait ceiling flushes incomplete multi-message bursts (`>= min_coalesce_value`), while isolated low-value ticks fade below threshold and expire silently.
+
+ar:
+  title: "التجميع العصبي المتسرب (Leaky Integrate-and-Fire / LIF)"
+  short_intuition: "تجميع الرسائل المتتابعة السريعة في رصيد يتناقص ببطء مع الوقت حتى يعبر العتبة، فيستيقظ الوكيل مرة واحدة لكل الرسائل بدل أربع مرات متفرقة."
+  real_life_example: "أربع رسائل متقطعة من زميل كل 30 ثانية («أهلًا»، «سؤال سريع»، «بخصوص الطابور»، «ممكن نظرة؟») ترفع الرصيد `U` تدريجيًا `0.78 -> 1.55 -> 2.30 -> 3.04 >= 2.71` ثم تُطلق عقد تشغيل واحدًا للرسائل الأربع معًا."
+  full_explanation: |
+    المستخدمون نادرًا ما يكتبون طلبهم في رسالة واحدة؛ غالبًا يرسلونه على دفعات متلاحقة. يستعير `bunyan-wake` نموذج الخلية العصبية **Leaky Integrate-and-Fire / LIF** (التكامل والإطلاق مع التسريب، لابيك 1907) ليجمع فائدة الرسائل داخل سلة لكل `(ScopeId, TargetId)`:
+
+    `U(t_i) = U(t_{i-1}) * exp(-dt / tau_leak) + p_eff * DelayLoss_i`
+
+    كل رسالة جديدة تضيف قيمتها إلى الرصيد المتبقي بعد خصم تسريب زمني بطيء (`tau_leak = 1800s` أي 30 دقيقة). إذا تتابعت الرسائل بسرعة، يتراكم الرصيد حتى يتخطى `WakeCost + theta_eff` ويُصدر عقد استيقاظ واحدًا يوفر التكلفة. أمّا بعد 15 دقيقة (`900 s` كحد انتظار أقصى)، فتخرج الدفعة إذا بقي رصيدها كافيًا، وإذا كانت مجرد همسة يتيمة ضعيفة فإنها تتسرب وتنتهي بهدوء.
+
+related:
+  - value-of-computation
+  - interrupt-cost
+  - durable-lease
+modules:
+  - wake

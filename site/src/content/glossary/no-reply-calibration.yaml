@@ -1,0 +1,28 @@
+en:
+  title: "Online NO_REPLY Calibration"
+  short_intuition: "Automatically raising the bar on noisy sources when wakes end in `NO_REPLY`, while recovering 5x faster on missed urgencies—capped by a crisis safety floor."
+  real_life_example: "After 8 `AckNoReply` wakes, `\"timer:inbox-poller\"` drops from `p = 0.50` to `0.167` (`theta = +2.00`), yet one critical `RevisionInvalidation` (`V = 21.0 >= 15.0`) still forces `p_eff = 0.50` via the safety floor."
+  full_explanation: |
+    Static thresholds go stale quickly: noisy pollers waste tokens crying wolf, while reliable alert channels stay under-trusted after one fluke. `bunyan-wake` models each `(ScopeId, SourceKey)` action rate with a smoothed conjugate **Beta-Bernoulli** posterior (`alpha_0 = 2, beta_0 = 2` so early false alarms never collapse `p` to `0.0`).
+
+    Closed-loop outcomes update threshold offset `theta` asymmetrically (`lambda_FN = 5.0 >> lambda_FP = 1.0`, step `eta = 0.25`): each `AckNoReply` nudges `theta += 0.25`, while a reported `AckMissedUrgency` drops `theta -= 1.25` (recovering five false alarms in a single step).
+
+    To guarantee old false alarms can never silence a true emergency, any signal with `V >= 15.0` activates the **minimum-stakes safety floor**: `p_eff = max(p, 0.50)` and `theta_eff = min(theta, 0)`.
+
+ar:
+  title: "المعايرة التلقائية بعد ردود NO_REPLY (Online Calibration)"
+  short_intuition: "رفع العتبة تدريجيًا على المصادر المزعجة كلّما انتهى الاستيقاظ برد `NO_REPLY` (لا حاجة لفعل)، مع تعافٍ أسرع بـ 5 مرات عند فوات أمر عاجل وحدّ أمان يحمي الطوارئ."
+  real_life_example: "بعد 8 مرات استيقظ فيها الوكيل لمصدر `timer:inbox-poller` وردّ بـ `NO_REPLY`، يهبط احتمال الفعل من `0.50` إلى `0.167` وترتفع العتبة بمقدار `+2.00`؛ لكن عند وصول `RevisionInvalidation` خطير (`V = 21.0 >= 15.0`) يتدخّل حدّ الأمان فورًا."
+  full_explanation: |
+    العتبات الثابتة تفسد بسرعة مع تغيّر المصادر. يتعلّم `bunyan-wake` من كل دورة تشغيل عبر نموذج **Beta-Bernoulli** (`alpha_0 = 2, beta_0 = 2`: نقطة بداية متوازنة تمنع سقوط الاحتمال إلى الصفر بعد خطأ واحد).
+
+    وعند انتهاء العقد تتعدّل العتبة `theta` بشكل غير متماثل لأن تجاهل الطوارئ أخطر من الإزعاج: كل رد `AckNoReply` (`NO_REPLY`: استيقاظ بلا داعٍ) يرفع `theta` بمقدار `+0.25`، بينما بلاغ `AckMissedUrgency` (استعجال فائت) يخفضها فورًا بمقدار `-1.25` (أي أسرع بخمس مرات).
+
+    ولكي لا يتسبب تاريخ مصدر مزعج في كتم أزمة حقيقية، يُفعَّل **حدّ الأمان** لأي إشارة قيمتها `V >= 15.0` فيجبر النظام على استخدام `p_eff >= 0.50` و`theta_eff <= 0`.
+
+related:
+  - value-of-computation
+  - salience-cascade
+  - interrupt-cost
+modules:
+  - wake

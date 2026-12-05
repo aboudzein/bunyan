@@ -1,0 +1,28 @@
+en:
+  title: "Interrupt & Congestion Cost"
+  short_intuition: "The dynamic price of waking an agent—rising with large prompt rooms, quiet hours, and quadratic hourly wake storms."
+  real_life_example: "During a wake storm (`wakes_this_hour` climbing toward `cap = 6`), quadratic congestion `(n / cap)^2` automatically raises the bar so the 5th wake needs far stronger urgency than the 1st."
+  full_explanation: |
+    A fixed threshold ignores how expensive an interruption actually is right now. `bunyan-wake` computes `WakeCost` dynamically from live runtime state:
+
+    `WakeCost = c_base + w_bloat * (room_tokens / 100_000) + w_cong * (wakes_this_hour / cap)^2 + c_quiet - c_warm`
+
+    Bloated `room_tokens` raise token cost per wake, `warm_cache` grants a small discount (`0.5`), quiet hours add `c_quiet = 12.0` to shelter sleep from routine chatter while letting real outages break through, and quadratic congestion prevents wake loops from draining budgets during noisy incidents.
+
+ar:
+  title: "تكلفة الإيقاظ والازدحام (Interrupt & Congestion Cost)"
+  short_intuition: "الثمن الفعلي لإيقاظ الوكيل في هذه اللحظة—وهو يرتفع مع تضخّم حجم السياق، وساعات الهدوء الليلي، وتكرار الاستيقاظ خلال الساعة."
+  real_life_example: "إذا استيقظ الوكيل عدة مرات في ساعة واحدة واقترب من الحد `cap = 6`، يرفع حدّ الازدحام التربيعي `(n / cap)^2` العتبة بسرعة فلا يستيقظ للمرة الخامسة إلّا لأمر مهم جدًا."
+  full_explanation: |
+    العتبة الثابتة تتجاهل واقع التشغيل اللحظي. لذلك يحسب `bunyan-wake` تكلفة الإيقاظ `WakeCost` ديناميكيًا من أربعة عوامل في حالة الغرفة:
+
+    `WakeCost = c_base + w_bloat * (room_tokens / 100_000) + w_cong * (wakes_this_hour / cap)^2 + c_quiet - c_warm`
+
+    كلما زادت `room_tokens` (وحدات السياق المتراكمة في الغرفة)، زادت تكلفة إيقاظ النموذج لقراءتها؛ ووجود `warm_cache` (ذاكرة مؤقتة دافئة) يعطي خصمًا بسيطًا (`0.5`)؛ وساعات الهدوء الليلي تضيف `c_quiet = 12.0` لحماية النوم من الرسائل العادية بينما تستطيع الأعطال الحقيقية تجاوزها؛ والتربيع على `wakes_this_hour / cap` يكبح عواصف الاستيقاظ المتتالية.
+
+related:
+  - value-of-computation
+  - leaky-integrate-and-fire
+  - salience-cascade
+modules:
+  - wake

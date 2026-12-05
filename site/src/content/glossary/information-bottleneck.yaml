@@ -1,0 +1,28 @@
+en:
+  title: "Information Bottleneck"
+  short_intuition: "Compressing a messy history down to the smallest subset that still preserves everything needed to finish the active task."
+  real_life_example: "Keeping a 40-token Turn-1 tolerance rule (`p99 <= 180 ms`) while dropping a 2,000-token Turn-25 build trace preserves task precision at 2% of the token cost."
+  full_explanation: |
+    Formulated by Tishby, Pereira, and Bialek (1999), the **Information Bottleneck (IB)** objective `L_IB = I(Z; Y) - beta * I(H; Z)` frames compression as keeping as much information as possible about the downstream task `Y` while squeezing down raw history `H` into summary representation `Z`.
+
+    *Context Compaction Theory* (2026) highlights two complementary compression games: the **Selection Game** (picking an exact verbatim subset `S <= H` under budget `B`) and the **Generation Game** (paraphrasing text into prose). Selection preserves exact constraints, flags, and numbers; generation saves space when verbatim quotes are unnecessary.
+
+    `bunyan-compact` plays the Selection Game first via `KeepScoreBreakdown` (`V(x) = E * R * W * D * G`), ranking every surviving context item by task relevance, structural authority, epistemic state, recency, and anti-drift weight per token.
+
+ar:
+  title: "عنق الزجاجة المعلوماتي (Information Bottleneck)"
+  short_intuition: "اختصار تاريخ الجلسة الطويل إلى أصغر مجموعة تحفظ كل التفاصيل اللازمة لإكمال المهمة الحالية بدقة."
+  real_life_example: "الاحتفاظ بقاعدة من الجولة الأولى حجمها 40 وحدة نصية (`p99 <= 180 ms`: زمن الاستجابة القصوى) وإخراج سجل بناء حجمه 2,000 وحدة يحفظ دقة العمل بتكلفة لا تتجاوز 2%."
+  full_explanation: |
+    يضع مبدأ **Information Bottleneck / IB** (عنق الزجاجة المعلوماتي، تيشبي وآخرون 1999) قاعدة واضحة للضغط: احتفظ بأقصى قدر من المعلومات المفيدة للمهمة القادمة `Y` مقابل أصغر حجم ممكن من التاريخ الخام `H`.
+
+    تفرّق دراسات ضغط السياق بين طريقتين: **لعبة الاختيار** (`Selection Game`: اختيار عناصر محددة كما هي حرفيًا ضمن ميزانية `B`)، و**لعبة التوليد** (`Generation Game`: إعادة صياغة الكلام في ملخص نثري). الاختيار يحمي الأرقام الدقيقة والقيود والشيفرات من التحريف.
+
+    لذلك يبدأ `bunyan-compact` بالاختيار الحرفي أولًا عبر معادلة `KeepScoreBreakdown` (`V(x) = E * R * W * D * G`)، التي تزن صحة المعلومة، وارتباطها بالمهمة الحالية، ونوعها (قاعدة ثابتة أم سجل عابر)، وحداثتها، وبُعدها عن التلخيصات المكررة.
+
+related:
+  - knapsack-selection
+  - anti-drift-checkpoint
+  - observation-masking
+modules:
+  - compact

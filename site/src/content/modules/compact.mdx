@@ -7,9 +7,40 @@ status: "live"
 repoPath: "crates/bunyan-compact"
 ---
 
-`bunyan-compact` is the third pillar in Bunyan. While [`bunyan-mnemonic`](../mnemonic/) schedules **human concept memory** for reconstruction near forgetting and [`bunyan-revision`](../revision/) reconciles **mutable world beliefs**, `bunyan-compact` manages the **bounded working memory of long-horizon coding agents**—deciding what stays inside the active prompt window, what gets paged out to lossless disk pointers, when to prune invalidated beliefs, and when to break a bloated session into a fresh KV-cache checkpoint.
+import Term from '../../components/Term.astro';
 
-Everything inside [`crates/bunyan-compact`](https://github.com/aboudzein/bunyan/tree/main/crates/bunyan-compact) compiles as a pure zero-I/O Rust domain core (`default = []`) with Cargo feature-gated SQLite persistence (`sqlite`), a 6-tool stdio JSON-RPC 2.0 server (`mcp`), and Claude Code / Codex plugin instructions.
+`bunyan-compact` is the third pillar in Bunyan. While [`bunyan-mnemonic`](../mnemonic/) schedules **human concept memory** for reconstruction near forgetting and [`bunyan-revision`](../revision/) reconciles **mutable world beliefs**, `bunyan-compact` manages the **bounded working memory of long-horizon coding agents**—deciding what stays inside the active prompt window, what gets paged out to lossless <Term id="disk-pointer" lang="en">disk pointers</Term>, when to prune invalidated beliefs, and when to break a bloated session into a fresh KV-cache checkpoint.
+
+Everything inside [`crates/bunyan-compact`](https://github.com/aboudzein/bunyan/tree/main/crates/bunyan-compact) compiles as a pure zero-I/O Rust domain core (`default = []`) with <Term id="cargo-feature-flag" lang="en">Cargo feature-gated</Term> SQLite persistence (`sqlite`), a 6-tool stdio JSON-RPC 2.0 server (`mcp`), and Claude Code / Codex plugin instructions.
+
+---
+
+## Before the theory: a real-life example (Input → What Happens → Output)
+
+Suppose a coding agent has spent 40 turns migrating an inference gateway from `Provider-Alpha` to `Provider-Beta`, accumulating **120,000 tokens** of test logs, architecture decisions, and constraints.
+
+<div class="example-box">
+
+**Starting state:**
+
+- Active session log: `120,000` tokens across `SystemRule`s, active tolerances (`p99 <= 180 ms`), 16 verbose `ToolOutput` dumps (`108,511` tokens), and an old `Provider-Alpha` benchmark (`5,270` tokens) whose underlying claim just became `Superseded`.
+- One unresolved disagreement remains open (`Contested`).
+
+**Input:** Turn 40 triggers `evaluate_trigger` and runs `compact_run` inside `bunyan-compact`.
+
+**What Happens:**
+
+1. **Stage A (<Term id="observation-masking" lang="en">Observation Masking</Term> & <Term id="epistemic-pruning" lang="en">Epistemic Pruning</Term>):** Outdated `Provider-Alpha` items (`E = 0.0`) are evicted immediately so they cannot cause <Term id="context-rot" lang="en">Context Rot</Term>. The 16 aged tool logs shrink into 88-token <Term id="disk-pointer" lang="en">`DiskPointer`</Term> stubs backed by SHA-256 digests on disk.
+2. **Stage B (<Term id="information-bottleneck" lang="en">Information-Bottleneck Scoring</Term> & <Term id="knapsack-selection" lang="en">Knapsack Selection</Term>):** Surviving items are ranked by `KeepScoreBreakdown` (`E * R * W * D * G`), pinning `SystemRule`s and <Term id="contested-conflict" lang="en">`Contested`</Term> disagreements first, then packing remaining budget via Modified Density-Greedy `0/1` Knapsack.
+3. **Stratification & Anti-Drift Compilation:** Survivors are emitted into a 4-layer <Term id="kv-cache-stratification" lang="en">KV-cache stratified</Term> <Term id="anti-drift-checkpoint" lang="en">anti-drift `Checkpoint`</Term> (`Frozen -> Warm -> Working -> WakePacket`), preserving the exact `L0..L2` prefix hash on Turn 41.
+
+**Exact Output:**
+
+- Session size drops from **`120,000` to `3,969` tokens** (**`96.69%` reduction**), keeping **`3,889 / 3,969`** prefix tokens warm for Turn 41.
+- **Zero outdated `Provider-Alpha` distractors remain**; the open `Contested` conflict stays surfaced; **24 lossless `DiskPointer`s** stay recoverable on demand via `compact_page_in`.
+- Over the next 10 turns, resetting into the clean checkpoint cuts projected API cost from **`$4.71`** (broken prefix) / **`$0.41`** (warm `--resume`) down to **`$0.08`** (<Term id="prefix-stability" lang="en">cold-reset break-even `K* = 0.40` turns</Term>).
+
+</div>
 
 ---
 
@@ -17,7 +48,7 @@ Everything inside [`crates/bunyan-compact`](https://github.com/aboudzein/bunyan/
 
 Most context-window engineering starts from the wrong bottleneck: **hard token limits**. Frontier models advertise 200k–1M token windows, yet agent solve rates quietly fall apart long before hitting those ceilings. Two empirical findings explain why:
 
-1. **Context Rot (Chroma Research, 2025):** Across 18 evaluated models, reasoning accuracy degraded non-monotonically as context grew—driven primarily by **semantic distractors** rather than raw token length alone. Topically similar passages from superseded design attempts, outdated tool outputs, or contradicted assumptions actively compete for attention against the current truth.
+1. **<Term id="context-rot" lang="en">Context Rot</Term> (Chroma Research, 2025):** Across 18 evaluated models, reasoning accuracy degraded non-monotonically as context grew—driven primarily by **semantic distractors** rather than raw token length alone. Topically similar passages from <Term id="supersession" lang="en">superseded</Term> design attempts, outdated tool outputs, or contradicted assumptions actively compete for attention against the current truth.
 2. **Lost in the Middle (Liu et al., 2023 / TACL 2024):** Transformer attention follows a **U-shaped retrieval curve**. Facts placed near the **head** (primacy) and **tail** (recency) of a prompt are retrieved reliably; details buried deep inside a messy middle of verbose stack traces and test dumps suffer severe recall drop-off.
 
 Blind *"summarize every 50 turns with an LLM"* scripts fail on all three counts:
@@ -60,7 +91,7 @@ Treating `--resume` continuity as sacred—until economics or epistemic stalenes
 
 ### Observation Masking vs. Perplexity Token Dropping
 
-In *The Complexity Trap: Simple Observation Masking Is as Efficient as LLM Summarization for Agent Context Management* (JetBrains Research & TU Munich, NeurIPS 2025), researchers discovered that multi-turn software-engineering context bloat comes overwhelmingly from **tool observations** (`ToolOutput`: test logs, build traces, `grep` dumps), not user or assistant reasoning turns. Simply replacing `ToolOutput` items older than a sliding observation window $W$ with compact disk placeholders achieved **50–57% cost reduction** while matching or outperforming lossy LLM summaries—with **zero extra inference calls**.
+In *The Complexity Trap: Simple Observation Masking Is as Efficient as LLM Summarization for Agent Context Management* (JetBrains Research & TU Munich, NeurIPS 2025), researchers discovered that multi-turn software-engineering context bloat comes overwhelmingly from **tool observations** (`ToolOutput`: test logs, build traces, `grep` dumps), not user or assistant reasoning turns. Simply replacing `ToolOutput` items older than a sliding observation window $W$ with compact <Term id="observation-masking" lang="en">observation masking</Term> disk placeholders achieved **50–57% cost reduction** while matching or outperforming lossy LLM summaries—with **zero extra inference calls**.
 
 Contrast this with **LLMLingua** (Jiang et al., 2023), which deletes low-perplexity tokens across prose using a secondary small language model. While effective on natural-language RAG paragraphs, perplexity pruning is hazardous in code and operational manifests where single tokens like `!=`, `<=`, `not`, port numbers, or flag prefixes alter execution meaning completely. `bunyan-compact` therefore never drops words inside a line; Stage A operates cleanly at item granularity and keeps raw bytes untouched on disk.
 
@@ -145,15 +176,15 @@ Consider a concrete mid-session reversal:
 - On **Turn 5**, it runs a 5,000-token benchmark (`obs-alpha-bench`) tied to `claim:provider`.
 - On **Turn 22**, SLA testing reveals `Provider-Alpha` exceeds latency bounds, so the session reverses to **`Provider-Beta REST v3`** (`dec-beta`).
 
-To a **semantic similarity** ranker or embedding index, `dec-alpha` and the 5,000-token `obs-alpha-bench` look **maximally relevant** to the current prompt (*"migrate provider inference routing"*): they contain the exact domain terminology, latency targets, and endpoint payloads! Yet feeding `obs-alpha-bench` into Turn 23 turns it into a textbook **Context Rot distractor**.
+To a **semantic similarity** ranker or embedding index, `dec-alpha` and the 5,000-token `obs-alpha-bench` look **maximally relevant** to the current prompt (*"migrate provider inference routing"*): they contain the exact domain terminology, latency targets, and endpoint payloads! Yet feeding `obs-alpha-bench` into Turn 23 turns it into a textbook **<Term id="context-rot" lang="en">Context Rot</Term> distractor**.
 
-`bunyan-compact` solves this cleanly **without tight Cargo dependency coupling**. Each [`ContextItem`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-compact/src/item.rs) carries optional `linked_claims: Vec<ClaimRef>` and an explicit [`EpistemicState`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-compact/src/item.rs). When [`bunyan-revision`](../revision/) emits an AGM supersession or Doyle TMS `InvalidationEvent`, the host simply calls `mark_epistemic`:
+`bunyan-compact` solves this cleanly **without tight Cargo dependency coupling**. Each [`ContextItem`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-compact/src/item.rs) carries optional `linked_claims: Vec<ClaimRef>` and an explicit [`EpistemicState`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-compact/src/item.rs). When [`bunyan-revision`](../revision/) emits an AGM <Term id="supersession" lang="en">supersession</Term> or Doyle TMS <Term id="invalidation-event" lang="en">`InvalidationEvent`</Term>, <Term id="epistemic-pruning" lang="en">epistemic pruning</Term> drops stale evidence after the host calls `mark_epistemic`:
 
 | `EpistemicState` | Epistemic Multiplier $E(x)$ | Stage A &amp; Stage B Behavior |
 | --- | --- | --- |
 | `Active` / `Unclassified` | `1.0` | Normal retention competition |
 | `Contested` | **`1.2`** (+ pinned) | **Never pruned**—stays prominently surfaced in `open_conflicts` until adjudicated |
-| `Superseded { by }` | **`0.0`** | Deterministic hard eviction in Stage A to lossless `DiskPointer` |
+| `Superseded { by }` | **`0.0`** | Deterministic hard eviction in Stage A to lossless <Term id="disk-pointer" lang="en">`DiskPointer`</Term> |
 | `Retracted` | **`0.0`** | Deterministic hard eviction in Stage A to lossless `DiskPointer` |
 | `StaleDependent { invalidated_claim }` | **`0.0`** | Deterministic hard eviction in Stage A to lossless `DiskPointer` |
 
@@ -163,7 +194,7 @@ Zero outdated truths survive into the next prompt window, yet every single inval
 
 ## 4. Stage B: Information-Bottleneck Scoring & Budgeted Knapsack
 
-In Tishby, Pereira, & Bialek (1999), the **Information Bottleneck (IB)** frames compression of history $H$ into representation $Z$ for downstream target $Y$ as maximizing task-relevant mutual information subject to complexity:
+In Tishby, Pereira, & Bialek (1999), the **<Term id="information-bottleneck" lang="en">Information Bottleneck (IB)</Term>** frames compression of history $H$ into representation $Z$ for downstream target $Y$ as maximizing task-relevant mutual information subject to complexity:
 
 $$
 \mathcal{L}_{\text{IB}} = I(Z; Y) - \beta \, I(H; Z)
@@ -257,7 +288,7 @@ $$
 \sum_{x \in S} \text{tok}(x) \le B_{\text{rem}}
 $$
 
-Why not plain density-greedy sorting by $\rho(x)$ alone? Because a tiny dense filler can block a large high-value item that fills almost the whole remaining budget, giving an arbitrarily bad ratio vs. optimal! Following Martello & Toth (1990), [`select_under_budget`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-compact/src/score.rs) executes **Modified Density-Greedy**:
+Why not plain density-greedy sorting by $\rho(x)$ alone? Because a tiny dense filler can block a large high-value item that fills almost the whole remaining budget, giving an arbitrarily bad ratio vs. optimal! Following Martello & Toth (1990), [`select_under_budget`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-compact/src/score.rs) executes **<Term id="knapsack-selection" lang="en">Modified Density-Greedy</Term>**:
 
 $$
 S_{\text{chosen}} = \arg\max_{S \in \{S_{\text{greedy}},\, \{x_{\text{best}}\}\}} \sum_{x \in S} V(x)
@@ -318,7 +349,7 @@ Notice the invariant holds: $0.92 / 1.49 \approx 0.617 \ge 0.50$! Because token 
 
 Provider KV caches match prompts **strictly byte-for-byte from token 0**. A single edited digit, timestamp, or re-sorted diagnostic near the top of a prompt invalidates every token after it—forcing an expensive cache-write recomputation across the entire prefix.
 
-`bunyan-compact` enforces a strict four-layer order from prefix root (`Frozen`) down to dynamic tail (`WakePacket`), verifying layer boundaries with an inline, zero-dependency **FIPS 180-4 SHA-256** accumulator (`PrefixFingerprint`):
+`bunyan-compact` enforces a strict <Term id="kv-cache-stratification" lang="en">four-layer order</Term> from prefix root (`Frozen`) down to dynamic tail (`WakePacket`), verifying layer boundaries with an inline, zero-dependency **FIPS 180-4 SHA-256** accumulator (`PrefixFingerprint`):
 
 ```mermaid
 flowchart LR
@@ -344,7 +375,7 @@ C_{\text{reset}}(K) &= r_{\text{read}} \Bigl[ (K-1)T_{\text{comp}} + \frac{(K-1)
 \end{aligned}
 $$
 
-Setting $C_{\text{reset}}(K) \lt C_{\text{stratified, warm}}(K)$ cancels identical $d$ and $w$ terms and isolates the exact **analytical Cold-Reset Break-Even Horizon $K^*$**:
+Setting $C_{\text{reset}}(K) \lt C_{\text{stratified, warm}}(K)$ cancels identical $d$ and $w$ terms and isolates the exact **analytical <Term id="prefix-stability" lang="en">Cold-Reset Break-Even Horizon $K^*$</Term>**:
 
 $$
 T_{\text{comp}}(r_{\text{write}} - r_{\text{read}}) \lt K \,(T_{\text{curr}} - T_{\text{comp}}) \, r_{\text{read}}
@@ -430,7 +461,7 @@ Notice a crucial architectural property: **eviction is non-destructive**. Every 
 
 ### Data Processing Inequality & Stopping Summary Drift
 
-Why does `bunyan-compact` compile checkpoints structurally from persistent items—and strictly refuse to summarize prior summaries?
+Why does `bunyan-compact` compile <Term id="anti-drift-checkpoint" lang="en">anti-drift checkpoints</Term> structurally from persistent items—and strictly refuse to summarize prior summaries?
 
 Repeated lossy prose summarization forms a Markov chain $H \to Z_1 \to Z_2 \to \dots \to Z_g$. By the **Data Processing Inequality** (Cover & Thomas, 2006):
 
@@ -533,7 +564,7 @@ Captured output:
 
 ## 8. Feature-Gated SQLite, MCP Server, & Agent Plugin
 
-Following Bunyan's one-folder-per-pillar rule, all persistence and protocol layers live inside `crates/bunyan-compact/` behind Cargo features:
+Following Bunyan's one-folder-per-pillar rule, all persistence and protocol layers live inside `crates/bunyan-compact/` behind <Term id="cargo-feature-flag" lang="en">Cargo features</Term> wired through the <Term id="hexagonal-port" lang="en">`CompactStore` hexagonal port</Term>:
 
 | Feature Flag | Contents | External Dependencies |
 | --- | --- | --- |

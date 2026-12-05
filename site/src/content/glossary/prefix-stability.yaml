@@ -1,0 +1,27 @@
+en:
+  title: "Prefix Stability & Break-Even Horizon"
+  short_intuition: "Knowing mathematically when keeping a warm `--resume` prefix beats paying for a fresh cold-reset checkpoint."
+  real_life_example: "At 40k current vs. 12k compacted tokens (`K* = 4.93` turns), keeping a warm session saves money for 3 remaining turns, while resetting wins for 8 turns—or immediately after a 300s TTL expiry."
+  full_explanation: |
+    Compacting in the middle of an active session (`--resume`) breaks the upstream KV cache and triggers a full cache-write bill—unless enough remaining turns `K` exist to amortize rewriting the smaller checkpoint `T_comp` via cheaper cached reads on future turns.
+
+    Solving `C_reset(K) < C_stratified_warm(K)` isolates the exact analytical **Break-Even Horizon**: `K* = ((alpha - 1) * T_comp) / (T_curr - T_comp)`, where `alpha = r_write / r_read` (`12.5` at default rates).
+
+    `evaluate_trigger` combines `K > K*` with **TTL expiry** (`idle_secs >= 300`, where a cold write happens anyway), prompt ceiling (`>= 96k` tokens), and epistemic shock (`>= 1k` dirty tokens), returning `ResumeWarm`, `MaskInPlace`, or `ColdResetCheckpoint`.
+
+ar:
+  title: "ثبات البداية ونقطة التعادل (Prefix Stability & K*)"
+  short_intuition: "معادلة دقيقة تحدد متى يكون إكمال الجلسة الدافئة أرخص، ومتى يصبح البدء من نقطة حفظ نظيفة أوفر."
+  real_life_example: "إذا كان الحوار الحالي 40 ألف وحدة ونقطة الحفظ المضغوطة 12 ألفًا (`K* = 4.93` جولات)، فإبقاء الجلسة الدافئة أوفر إذا بقي 3 جولات فقط، أمّا لو بقي 8 جولات—أو انتهت صلاحية `TTL` بعد 300 ثانية—فإعادة الضبط تربح فورًا."
+  full_explanation: |
+    تعديل بداية الجلسة أثناء استمرارها يكسر البادئة المخزّنة في **KV-Cache** (الذاكرة المؤقتة للنموذج) ويفرض رسوم إعادة كتابة كاملة. لذلك لا يكون البدء من جديد (`ColdResetCheckpoint`) رابحًا إلّا إذا بقيت جولات كافية تعوّض تكلفة كتابة الملخص المضغوط `T_comp` عبر قراءات أرخص لاحقًا.
+
+    مقارنة تكلفة الاستمرار الدافئ مع تكلفة إعادة البدء تعطينا **نقطة التعادل التحليلية `K*`**: `K* = ((alpha - 1) * T_comp) / (T_curr - T_comp)`، حيث `alpha` هي نسبة سعر الكتابة إلى سعر القراءة (`12.5` في التسعير الافتراضي).
+
+    يفحص `evaluate_trigger` أربعة شروط بالتسلسل: هل انتهت مدة **TTL** (`idle_secs >= 300s` مدة بقاء الذاكرة المؤقتة دافئة)؟ هل تجاوزنا حدّ التشتّت المعرفي أو 96 ألف وحدة؟ هل عدد الجولات المتبقية `K > K*`؟ أم نكتفي بإخفاء مخرجات الأدوات `MaskInPlace` وإبقاء الجلسة الدافئة `ResumeWarm`؟
+
+related:
+  - kv-cache-stratification
+  - anti-drift-checkpoint
+modules:
+  - compact

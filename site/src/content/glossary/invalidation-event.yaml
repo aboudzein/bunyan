@@ -8,18 +8,23 @@ en:
     Because `event_id` is hashed deterministically from `(scope, dependent, claim, reason, at, superseded_by)`, replaying the exact same revision never duplicates notifications. Downstream workers can safely run idempotent rebuilds, cancel obsolete uploads, or warn operators with full lineage back to the original change.
 
 ar:
-  title: "حدث الإبطال (Invalidation Event)"
-  short_intuition: "إشعار حتمي يخبر كل عنصر تابع بالضبط أيّ فرضية سقطت، ولماذا سقطت، وما البديل الذي حلّ محلّها."
-  real_life_example: "تحديث `latest_version` من `v0.9` إلى `v0.10` يولّد حدث إبطال لمهمة «رفع `v0.9` إلى المتجر» موضّحًا السبب `superseded` والبديل `v0.10`."
+  title: "إشعار سقوط الصلاحية (Invalidation Event)"
+  short_intuition: "رسالة تنبيه ثابتة تخبر أي مهمة أو ذاكرة تابعة: ما المعلومة التي سقطت؟ ولماذا؟ وما البديل الجديد؟"
+  real_life_example: "تغيير `latest_version` (أحدث إصدار) من `v0.9` إلى `v0.10` يصدر إشعار `InvalidationEvent` لمهمة «رفع `v0.9` للمتجر» يوضح أن السبب `superseded` (استُبدلت) والبديل `v0.10`."
   full_explanation: |
-    لا يكفي أن يعرف المحرّك داخليًا أنّ مهمةً ما باتت قديمة؛ لا بدّ من رسالة مهيكلة واضحة تقود المعالجة اللاحقة. يحتوي `InvalidationEvent` على معرّف التابع المتأثّر (`dependent_id`)، ومعرّف الادعاء الذي فقد الصلاحية (`claim_id`)، وسبب التحوّل (`TransitionReason`)، والبديل إن وُجد (`superseded_by`)، والتابع الوسيط (`via_dependent_id`)، وعمق السلسلة.
+    لا يكفي أن يعرف المحرك وحده أن مهمة ما أصبحت قديمة؛ يجب أن يرسل إشعارًا منظمًا واضحًا للأنظمة التابعة. يحمل `InvalidationEvent` اسم التابع المتأثر (`dependent_id`)، ومعرّف الادعاء الذي خرج من حالة `Active` (`claim_id`)، والسبب (`TransitionReason`)، والبديل الجديد إن وُجد (`superseded_by`)، وعمق السلسلة.
 
-    وبفضل اشتقاق معرّف الحدث (`event_id`) حتميًا من عناصر الحادثة نفسها، يضمن `bunyan-revision` عدم تكرار الإشعار عند إعادة التشغيل أو استعادة الانهيارات، فتستطيع الأنظمة اللاحقة إعادة البناء أو إيقاف المهام المنتهية بثقة كاملة.
+    وبسبب حساب معرّف الإشعار `event_id` بشكل حتمي من بيانات الحادثة نفسها، لا تتكرر التنبيهات أبدًا عند إعادة التشغيل أو استعادة الأعطال.
+
+    ويستفيد ركنان آخران من هذا الإشعار: `bunyan-compact` يخرج العناصر المربوطة بها (`StaleDependent` في المرحلة الأولى)، و`bunyan-wake` يمررها فورًا كإشارة `RevisionInvalidation` في المرحلة صفر ليقيّم إيقاظ الوكيل.
 
 related:
   - doyle-tms
   - transactional-outbox
   - supersession
   - contested-conflict
+  - epistemic-pruning
 modules:
   - revision
+  - compact
+  - wake

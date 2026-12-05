@@ -1,0 +1,28 @@
+en:
+  title: "3-Tier Salience Cascade"
+  short_intuition: "Filtering incoming notifications in three fast-to-deep stages so cheap deterministic rules block noise before any LLM runs."
+  real_life_example: "An unchanged cron poll or bulk `List-Unsubscribe` newsletter drops in `< 1 ms` at Tier 0; only ambiguous unknown emails escalate to Tier 1 classification."
+  full_explanation: |
+    Inspired by **Menon & Uddin's (2010)** *Salience Network* neuroscience model (fast salience switching before slow executive control), `bunyan-wake` avoids burning expensive reasoning turns on every sensory twitch.
+
+    **Tier 0** runs deterministic `< 1 ms` checks on `KnownContext`: unchanged `ScheduledTimer` polls and non-VIP bulk newsletters drop immediately, while `SystemAlert`, `RevisionInvalidation`, VIP direct messages, and explicit `@mentions` compute expected stakes deterministically (amplified near hard deadlines inside horizon `H = 7200 s`).
+
+    **Tier 1** invokes an optional lightweight `SignalClassifier` *only* on ambiguous items (such as unknown external emails). **Tier 2** evaluates Value of Computation (`NetValue`) and Leaky Integrate-and-Fire coalescing, minting a durable `WakeLease` only when acting now outweighs waking cost.
+
+ar:
+  title: "شلال التصفية ثلاثي المراحل (3-Tier Salience Cascade)"
+  short_intuition: "تصفية الإشعارات والرسائل على ثلاث مراحل من الأسرع للأعمق، بحيث تسقط الضوضاء بقواعد حتمية رخيصة قبل استدعاء أي نموذج ذكي."
+  real_life_example: "نبضة مؤقت متكرر بدون تغيير أو نشرة بريدية جماعية (`List-Unsubscribe`) تسقط في أقل من جزء من الألف من الثانية في المرحلة صفر؛ ولا يصل إلى المرحلة الأولى سوى الرسائل الغامضة من مرسلين غير معروفين."
+  full_explanation: |
+    استنادًا إلى نموذج **Salience Network** (شبكة الأهمية في الدماغ، مينون وأودين 2010) الذي يفرز المثيرات قبل تشغيل التفكير التنفيذي المرهق، يقسّم `bunyan-wake` فرز الإشارات إلى ثلاث مراحل واضحة:
+
+    **المرحلة صفر (`Tier 0`)**: قواعد برمجية فورية في أقل من ميلي ثانية على `KnownContext` (البيانات المعروفة عن المصدر). فحوص المؤقت الثابتة ورسائل القوائم البريدية تسقط فورًا (إلا لو كان المرسل مهمًا `is_vip_sender` أو فيها منشن صريح)، بينما تُحسب أهمية تنبيهات النظام `SystemAlert` ورسائل الشخصيات المهمة فورًا مع مضاعفة القيمة عند اقتراب موعد نهائي `valid_until`.
+
+    **المرحلة الأولى (`Tier 1`)**: تستدعي مصنّف `SignalClassifier` (نموذج صغير وسريع) **فقط** للرسائل الغامضة. أمّا **المرحلة الثانية (`Tier 2`)** فتحسب جدوى الاستيقاظ (`VoC`) وتجمّع الدفعات (`LIF`) قبل إصدار عقد تشغيل `WakeLease`.
+
+related:
+  - signal-classifier
+  - value-of-computation
+  - interrupt-cost
+modules:
+  - wake

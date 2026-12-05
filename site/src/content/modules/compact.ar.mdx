@@ -1,0 +1,636 @@
+---
+title: "bunyan-compact: ضغط السياق وترتيب طبقات الذاكرة المؤقتة"
+crateName: "bunyan-compact"
+description: "شرح مبسّط لحزمة bunyan-compact: إخفاء مخرجات الأدوات القديمة، تنقية المعلومات الباطلة، خوارزمية الحقيبة، ترتيب KV-Cache في 4 طبقات، والاسترجاع من القرص."
+date: 2026-12-05
+status: "live"
+repoPath: "crates/bunyan-compact"
+lang: "ar"
+---
+
+import Term from '../../components/Term.astro';
+
+`bunyan-compact` هي الركن الثالث في «بُنيان». بينما تنظّم [`bunyan-mnemonic`](../../mnemonic/) **الذاكرة البشرية** وقت قرب النسيان وتدير [`bunyan-revision`](../revision/) **الحقائق المتغيّرة** للنظام، تهتم `bunyan-compact` بـ **الذاكرة العاملة المحدودة لوكلاء البرمجة** في الجلسات الطويلة: ما الذي يبقى في نافذة الحوار الآن، وما الذي يخرج إلى ملف محفوظ على القرص مع بطاقة إشارة صغيرة، ومتى تُنظَّف القرارات الملغاة، ومتى يكون البدء بجلسة نظيفة أوفر من الاستمرار.
+
+كل ما داخل [`crates/bunyan-compact`](https://github.com/aboudzein/bunyan/tree/main/crates/bunyan-compact) مبني كنواة Rust صافية من غير أي ملفات أو شبكة (`default = []`: البناء الافتراضي بلا إضافات)، ومع <Term id="cargo-feature-flag" lang="ar">خيارات التفعيل الاختيارية في Cargo</Term> تضاف قاعدة بيانات `SQLite` (قاعدة محلية في ملف واحد) عبر `sqlite` وخادم `MCP` (بروتوكول ربط الأدوات بالوكلاء عبر `stdio JSON-RPC 2.0`) عبر `mcp`.
+
+---
+
+## قبل النظرية: مثال من الواقع (المدخل ← ماذا يحدث ← المخرج)
+
+تخيّل وكيل برمجة قضى 40 جولة ينقل خدمة استنتاج من مزوّد قديم `Provider-Alpha` إلى مزوّد جديد `Provider-Beta`، فتراكم في نافذة الحوار **120,000 وحدة نصية (`tokens`: وحدات النص التي يحاسب عليها النموذج)**.
+
+<div class="example-box">
+
+**الوضع قبل الضغط:**
+
+- سجل الجلسة: `120,000` وحدة نصية موزّعة بين قواعد ثابتة (`SystemRule`)، وشرط أداء (`p99 <= 180 ms`: ألا يتجاوز زمن استجابة 99% من الطلبات 180 ملي ثانية)، و16 سجل اختبار ضخم (`ToolOutput`: مخرجات الأدوات بحجم `108,511` وحدة)، وتقرير أداء للمزوّد القديم `Provider-Alpha` (`5,270` وحدة) صارت نتيجته قديمة وملغاة (`Superseded`: استُبدلت بقرار أحدث).
+- ما يزال هناك خلاف مفتوح لم يُحسم بعد (`Contested`: تعارض مفتوح).
+
+**المدخل:** عند الجولة 40، يفحص النظام هل حان وقت الضغط (`evaluate_trigger`) ثم يشغّل `compact_run`.
+
+**ماذا يحدث (3 خطوات واضحة):**
+
+1. **المرحلة الأولى `Stage A` (<Term id="observation-masking" lang="ar">إخفاء مخرجات الأدوات</Term> + <Term id="epistemic-pruning" lang="ar">تنقية المعلومات الباطلة</Term>):** كل عنصر مرتبط بالقرار الملغى `Provider-Alpha` يأخذ معامل صحة `E = 0.0` ويخرج فورًا حتى لا يسبب <Term id="context-rot" lang="ar">تدهور السياق (`Context Rot`)</Term>. أمّا سجلات الأدوات الـ 16 القديمة فتتحوّل إلى بطاقات إشارة صغيرة بحجم 88 وحدة من نوع <Term id="disk-pointer" lang="ar">`DiskPointer`</Term> (مؤشّر يحفظ عنوان النص الأصلي على القرص مع بصمة تحقق).
+2. **المرحلة الثانية `Stage B` (<Term id="information-bottleneck" lang="ar">ترتيب الفائدة مقابل الحجم</Term> + <Term id="knapsack-selection" lang="ar">خوارزمية الحقيبة المعدّلة</Term>):** تُحسب نقاط الأهمية `KeepScoreBreakdown` (`E * R * W * D * G`)، وتُثبّت القواعد الثابتة (`SystemRule`) و<Term id="contested-conflict" lang="ar">التعارضات المفتوحة (`Contested`)</Term> أولًا، ثم تُملأ الميزانية المتبقية بأعلى العناصر فائدةً ضمن الحدّ المسموح.
+3. **الترتيب والحفظ (<Term id="kv-cache-stratification" lang="ar">ترتيب KV-Cache في 4 طبقات</Term> + <Term id="anti-drift-checkpoint" lang="ar">نقطة حفظ مضادة للانجراف `Checkpoint`</Term>):** تترتّب العناصر الناجية من الثابت في البداية إلى المتغيّر في النهاية (`Frozen -> Warm -> Working -> WakePacket`) مع حفظ بصمة الطبقات الثلاث الأولى للجولة 41.
+
+**المخرج الدقيق:**
+
+- ينخفض حجم الجلسة من **`120,000` إلى `3,969` وحدة نصية** (**توفير `96.69%`**)، مع بقاء **`3,889 / 3,969`** وحدة في البداية جاهزة للقراءة المخفّضة في الجولة التالية.
+- **لا يبقى أي أثر مشتّت من `Provider-Alpha`**، ويبقى الخلاف المفتوح `Contested` ظاهرًا أمام الوكيل، مع **24 سجل `DiskPointer`** محفوظة بالكامل يمكن استعادتها عند الحاجة عبر `compact_page_in` (استرجاع من القرص).
+- في الجولات العشر القادمة، ينخفض السعر المتوقع من **`$4.71`** (لو انكسر التخزين المؤقت) أو **`$0.41`** (مع الاستمرار الدافئ `--resume`) إلى **`$0.08`** فقط (<Term id="prefix-stability" lang="ar">نقطة التعادل `K* = 0.40` جولة</Term>).
+
+</div>
+
+---
+
+## 1. لماذا تفشل الجلسات الطويلة؟ (تدهور السياق ومنحنى الانتباه)
+
+كثير من هندسة السياق تركّز على المشكلة الخطأ: **الحدّ الأقصى لطول النافذة**. ورغم أن النماذج الحديثة تقبل 200 ألف إلى مليون وحدة نصية، فإن دقّة الوكيل تنهار قبل الوصول لهذا السقف بكثير لسببين:
+
+1. **<Term id="context-rot" lang="ar">تدهور السياق (`Context Rot`)</Term> (أبحاث Chroma، 2025):** الدقّة تهبط مع طول الجلسة ليس بسبب عدد الكلمات وحده، بل بسبب **المشتّتات الدلالية** (`semantic distractors`: نصوص تشبه الموضوع الحالي في كلماتها لكنها من محاولات قديمة أُلغيت). القرارات <Term id="supersession" lang="ar">المُستبدَلة (`Superseded`)</Term> والنتائج القديمة تزاحم الحقيقة الحالية في انتباه النموذج.
+2. **الضياع في المنتصف (`Lost in the Middle`، ليو وآخرون 2023):** انتباه المحوّلات يشبه حرف **U**: يتذكّر النموذج جيدًا ما يقع في **البداية** وما يقع في **النهاية**، بينما تضيع التفاصيل المدفونة في وسط سجلات طويلة من الأخطاء.
+
+لذلك تفشل وصفة *«لخّص كل 50 جولة عبر نموذج لغوي»* لثلاثة أسباب:
+
+- **تمسح القيود الدقيقة:** الأرقام الحرجة وشروط الرفض ورموز الأخطاء تضيع مع التلخيص النثري.
+- **تُبقي الأفكار المتناقضة حيّة:** التلخيص النصي لا يحذف القرارات التي سقطت لأنها تشبه الحوار الحالي.
+- **تدمّر الذاكرة المؤقتة <Term id="kv-cache-stratification" lang="ar">`KV-Cache`</Term>:** أي تعديل في أول النص يجبر المزوّد على إعادة حساب وفوترة عشرات الآلاف من الوحدات من الصفر بسعر الكتابة الكامل.
+
+```mermaid
+flowchart TD
+  RAW["Raw Session Log (Turns 0..N, ~120k tok)"] --> STGA["Stage A: Deterministic Masking & Epistemic Pruning"]
+  STGA -->|"Superseded / Retracted / StaleDependent -> E = 0.0"| PRUNE["Hard Eviction + DiskPointer"]
+  STGA -->|"Aged ToolOutput -> Compact Stub"| MASK["Lossless DiskPointer Stub"]
+  STGA -->|"Surviving Active & Contested Items"| STGB["Stage B: KeepScore Breakdown & Modified Greedy 0/1 Knapsack"]
+  STGB -->|"Hard Budget B Enforced"| CKPT["4-Layer Stratified Checkpoint (Frozen -> Warm -> Working -> WakePacket)"]
+  PRUNE --> IDX["Lossless DiskPointer Index (SHA-256 Verified)"]
+  MASK --> IDX
+  STGB -->|"Budget Evictions"| IDX
+  IDX -.->|"Live page_in on demand"| CKPT
+```
+
+---
+
+## 2. حدود العمل الصريحة مع أدوات التشغيل (`Claude CLI` و`Agent SDK`)
+
+يجب أن نكون واضحين بشأن **ما يقدر المحرّك على تعديله مباشرة وما لا يملكه**. عندما تشغّل وكيلًا عبر أداة خارجية مثل `claude --resume` (استئناف جلسة محفوظة)، لا تتحكم مكتبتك في ذاكرة المحادثة الوسطى بشكل عشوائي بين كل رسالة وأخرى:
+
+| السطح | داخل جلسة `--resume` النشطة | ما يتحكم فيه `bunyan-compact` فعليًا |
+| --- | --- | --- |
+| **الجولات الوسطى القديمة** | مغلقة داخل سجل المزوّد، وتعديلها في المنتصف يكسر الذاكرة المؤقتة أصلًا | استبدال مخرجات الأدوات الكبيرة عند **نقطة عودة الأداة / `MCP`** قبل تضخيم السجل |
+| **القواعد الثابتة** | يجب أن تبقى متطابقة بايتًا ببايت منذ الجولة صفر | تثبيت الطبقة صفر `Frozen` عبر `--append-system-prompt` (بدون أي توقيت أو عدّاد متغيّر في البداية) |
+| **الحالة المتغيّرة كل جولة** | تغيير أي سطر مبكر يكسر كل ما بعده في الكاش | حصر الإشارات اللحظية داخل **الطبقة الثالثة `WakePacket`** في ذيل الجولات الجديدة فقط |
+| **انقلاب القرارات وتراكم التشتّت** | سجل `--resume` يُبقي القرارات القديمة داخله | بدء جلسة جديدة (**`ColdResetCheckpoint`**) محمّلة بنقطة الحفظ النظيفة بمجرّد أن ترى `evaluate_trigger` انتهاء مدّة `TTL`، أو صدمة معلومات ملغاة، أو تجاوز نقطة التعادل $K^*$ |
+
+احترام استمرار `--resume` طالما كان أوفر—والانتقال لملف حفظ جديد عند تغيّر الحسابات—يحميك من فوضى السياق ومن فواتير الكاش المفاجئة معًا.
+
+---
+
+## 3. المرحلة الأولى (`Stage A`): إخفاء المخرجات القديمة وتنقية الباطل
+
+### إخفاء مخرجات الأدوات بدل حذف الكلمات
+
+أثبتت دراسة *The Complexity Trap* (مختبرات JetBrains وجامعة ميونخ التقنية، NeurIPS 2025) أن التضخم الأكبر في جلسات البرمجة يأتي من **`ToolOutput`** (نتائج الاختبارات وسجلات البناء ومخرجات البحث)، وليس من كلام المستخدم أو المساعد. مجرّد وضع بطاقة إشارة مكان مخرجات الأدوات الأقدم من نافذة $W$ خفّض التكلفة بنسبة **50–57%** بنفس الجودة أو أفضل—من غير استدعاء نموذج لغوي واحد.
+
+قارن هذا بأسلوب **LLMLingua** الذي يحذف كلمات من وسط الجمل حسب احتمالها اللغوي: هذا خطير مع الشيفرات لأن حذف `!=` أو `not` أو رقم منفذ يغيّر المعنى بالكامل. لذلك يستخدم `bunyan-compact` <Term id="observation-masking" lang="ar">إخفاء مخرجات الأدوات (`Observation Masking`)</Term> على مستوى العنصر الكامل فقط، مع بقاء النص الأصلي محفوظًا على القرص.
+
+نعرّف نسبة التوفير في المرحلة الأولى $R_{\text{mask}}$ على سجل طوله الكلي $T_{\text{before}}$:
+
+$$
+\Delta_{\text{mask}} = \sum_{x \in \mathcal{M}(H, W)} \bigl(\text{tok}(x) - \text{tok}(\text{stub}(x))\bigr), \qquad
+R_{\text{mask}} = \frac{\Delta_{\text{mask}} + \Delta_{\text{epistemic}}}{T_{\text{before}}}
+$$
+
+حيث تختار $\mathcal{M}(H, W)$ كل `ToolOutput` غير مخفي أقدم من النافذة ($\text{turn}(x) \lt t_{\text{now}} - W$) وحجمه لا يقل عن `min_mask_tokens`. وتضمن المرحلة حفظ المجموع بالضبط:
+
+$$
+T_{\text{after}} + \Delta_{\text{mask}} + \Delta_{\text{epistemic}} = T_{\text{before}}
+$$
+
+<details>
+<summary>مثال عملي بالأرقام (خطوة بخطوة)</summary>
+
+افترض جلسة عند الجولة **`current_turn = 20`** مجموعها **`24,000` وحدة نصية** عبر 8 عناصر، بنافذة حماية **`W = 10` جولات** (تحمي الجولات $\ge 20 - 10 = 10$)، وطول بطاقة الإشارة **`88` وحدة**:
+
+| المعرّف | الجولة | النوع (`Kind`) | الحجم الأصلي | مؤهّل للإخفاء ($\text{turn} \lt 10$)؟ | الحجم بعد المرحلة A |
+| --- | --- | --- | --- | --- | --- |
+| `sys` | 0 | `SystemRule` (قاعدة نظام) | 600 | لا (قاعدة هيكلية) | 600 |
+| `con` | 1 | `Constraint` (قيد ثابت) | 200 | لا (قيد) | 200 |
+| `log-t2` | 2 | `ToolOutput` (مخرج أداة) | 4,200 | **نعم** ($2 \lt 10$) | 88 |
+| `log-t5` | 5 | `ToolOutput` (مخرج أداة) | 3,800 | **نعم** ($5 \lt 10$) | 88 |
+| `log-t8` | 8 | `ToolOutput` (مخرج أداة) | 7,200 | **نعم** ($8 \lt 10$) | 88 |
+| `ast-t11` | 11 | `AssistantTurn` (رد مساعد) | 1,200 | لا (`AssistantTurn`) | 1,200 |
+| `log-t16` | 16 | `ToolOutput` (مخرج أداة) | 2,800 | لا ($16 \ge 10$) | 2,800 |
+| `usr-t19` | 19 | `UserTurn` (رسالة مستخدم) | 4,000 | لا (`UserTurn`) | 4,000 |
+
+الحساب خطوة بخطوة:
+
+$$
+\begin{aligned}
+\Delta_{\text{mask}} &= (4{,}200 - 88) + (3{,}800 - 88) + (7{,}200 - 88) = 4{,}112 + 3{,}712 + 7{,}112 = 14{,}936\text{ tokens} \\
+T_{\text{after}} &= 24{,}000 - 14{,}936 = 9{,}064\text{ tokens} \\
+R_{\text{mask}} &= \frac{14{,}936}{24{,}000} = 0.622333\dots \approx \mathbf{62.23\%}
+\end{aligned}
+$$
+
+وتبقى السجلات الثلاثة (`log-t2`, `log-t5`, `log-t8`) محفوظة على القرص عبر `DiskPointer` وبصمة `SHA-256` لاستعادتها وقت الحاجة عبر `page_in`. *(مُتحقَّق في [`tests/invariants.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-compact/tests/invariants.rs).)*
+
+</details>
+
+<details>
+<summary>جرّب بنفسك</summary>
+
+في نفس الجلسة ذات الـ 8 عناصر (`24,000` وحدة عند `current_turn = 20` وبطاقة `88` وحدة)، ماذا لو وسّع المهندس نافذة الحماية إلى **`W = 12` جولة**؟ أي سجلات `ToolOutput` ستُخفى، وكم يصبح `tokens_after` ونسبة التوفير؟
+
+<details>
+<summary>اكشف الإجابة والشرح</summary>
+
+ينزل حدّ القطع من $20 - 10 = 10$ إلى $20 - 12 = \mathbf{8}$. ولأن الشرط يتطلب أن تكون الجولة **أصغر تمامًا** من 8 ($\text{turn}(x) \lt 8$)، فإن **`log-t8` في الجولة 8 يصبح محميًا الآن** مع `log-t16`!
+
+إذن يُخفى سجلان فقط (`log-t2` و`log-t5`):
+
+$$
+\Delta_{\text{mask}} = (4{,}200 - 88) + (3{,}800 - 88) = 7{,}824\text{ tokens}
+$$
+
+$$
+T_{\text{after}} = 24{,}000 - 7{,}824 = \mathbf{16{,}176\text{ tokens}}, \qquad R_{\text{mask}} = \frac{7{,}824}{24{,}000} = \mathbf{32.60\%}
+$$
+
+*(مُتحقَّق أيضًا في `article_example_1_observation_masking_yield`.)*
+
+</details>
+
+</details>
+
+---
+
+### صحّة المعلومة مقابل التشابه الدلالي (كيف تربط `bunyan-revision` مع `bunyan-compact`)
+
+لماذا يخطئ البحث الدلالي (`semantic similarity`: مطابقة التشابه في المعنى) بعد تغيير قرار معماري في منتصف الجلسة؟
+
+تخيّل هذا السيناريو:
+
+- في **الجولة 3**، يعتمد الوكيل القرار `dec-alpha`: *"إرسال حركة الاستنتاج إلى `Provider-Alpha v2 SDK`."*
+- في **الجولة 5**، يشغّل اختبار أداء بحجم 5,000 وحدة (`obs-alpha-bench`) مربوطًا بالادعاء `claim:provider`.
+- في **الجولة 22**، يظهر أن `Provider-Alpha` بطيء عن حدّ `SLA` (اتفاقية مستوى الخدمة)، فيتحول القرار إلى **`Provider-Beta REST v3`** (`dec-beta`).
+
+بالنسبة لمحرك بحث دلالي، تبدو `dec-alpha` و`obs-alpha-bench` **قريبة جدًا من الموضوع الحالي** لأنها تحوي نفس المصطلحات وأرقام الكمون! لكن إبقاءها في الجولة 23 يجعلها **مشتّتًا صريحًا يسبّب <Term id="context-rot" lang="ar">تدهور السياق</Term>**.
+
+يحلّ `bunyan-compact` هذا التحدي بدون ربط برمجي ثقيل: كل عنصر [`ContextItem`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-compact/src/item.rs) يحمل معرّفات الحقائق المرتبطة به (`linked_claims`) وحالة صحة صريحة [`EpistemicState`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-compact/src/item.rs). بمجرد وصول <Term id="supersession" lang="ar">استبدال</Term> أو <Term id="invalidation-event" lang="ar">إشعار سقوط صلاحية (`InvalidationEvent`)</Term> من [`bunyan-revision`](../revision/)، تنفّذ <Term id="epistemic-pruning" lang="ar">تنقية المعلومات الباطلة</Term> عبر `mark_epistemic`:
+
+| حالة الصحة (`EpistemicState`) | معامل الصلاحية $E(x)$ | التصرف في المرحلتين A وB |
+| --- | --- | --- |
+| `Active` / `Unclassified` (نشط / غير مصنّف) | `1.0` | يدخل المنافسة العادية على الميزانية |
+| `Contested` (<Term id="contested-conflict" lang="ar">تعارض مفتوح</Term>) | **`1.2`** (+ مثبّت) | **لا يُحذف أبدًا**—يبقى ظاهرًا في `open_conflicts` حتى يُحسم |
+| `Superseded { by }` (استُبدل بأحدث) | **`0.0`** | يخرج فورًا في المرحلة A إلى <Term id="disk-pointer" lang="ar">`DiskPointer`</Term> |
+| `Retracted` (تم سحبه) | **`0.0`** | يخرج فورًا في المرحلة A إلى `DiskPointer` |
+| `StaleDependent { invalidated_claim }` (مبني على معلومة سقطت) | **`0.0`** | يخرج فورًا في المرحلة A إلى `DiskPointer` |
+
+هكذا لا تعود أي معلومة باطلة إلى نافذة الحوار التالية، ومع ذلك يبقى أصلها قابلًا للاسترجاع للتدقيق عبر `page_in`.
+
+---
+
+## 4. المرحلة الثانية (`Stage B`): تقييم الفائدة وخوارزمية الحقيبة
+
+في ورقة **<Term id="information-bottleneck" lang="ar">عنق الزجاجة المعلوماتي (`Information Bottleneck`)</Term>** (تيشبي وبيريرا وبياليك، 1999)، ضغط السجل الطويل $H$ إلى تمثيل مختصر $Z$ لمهمة $Y$ يعني تعظيم المعلومات المفيدة للمهمة مع تقليص الحجم:
+
+$$
+\mathcal{L}_{\text{IB}} = I(Z; Y) - \beta \, I(H; Z)
+$$
+
+تفرّق دراسات ضغط السياق الحديثة (2026) بين لعبتين:
+
+- **لعبة الاختيار (`Selection Game`):** اختيار مجموعة عناصر $S \subseteq H$ **كما هي حرفيًا** ضمن ميزانية $B$، لحفظ الأرقام والشروط والرموز من أي تحريف.
+- **لعبة التوليد (`Generation Game`):** إعادة كتابة ملخصات نثرية، ما يوفّر مساحة إضافية على حساب الدقة الحرفية.
+
+يلعب `bunyan-compact` **لعبة الاختيار أولًا** عبر معادلة واضحة وشفافة [`KeepScoreBreakdown`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-compact/src/score.rs):
+
+$$
+\begin{aligned}
+V(x) &= E(x) \cdot R(x, T_{\text{active}}) \cdot W(\text{kind}(x)) \cdot D(\Delta t, x) \cdot G(g(x)) \\
+\rho(x) &= \frac{V(x)}{\max(\text{tok}(x),\, 1)}
+\end{aligned}
+$$
+
+كل عامل هنا له معنى هندسي مباشر:
+
+- **صحة المعلومة $E(x)$:** `0.0` (ملغاة/مسحوبة/قديمة)، `1.0` (نشطة)، `1.2` (في تعارض مفتوح `Contested`).
+- **الصلة بالمهمة الحالية $R(x, T_{\text{active}})$:** تساوي `0.70 + 0.30 * (overlap / |linked_tasks|)` عند الارتباط بالمهام الجارية (`1.00` تطابق كامل)، و`0.40` لغير المربوطة، و`0.20` للمربوطة بمهام منتهية فقط.
+- **وزن نوع العنصر $W(\text{kind}(x))$:** `SystemRule = 3.0` (قاعدة نظام)، `Constraint = 2.5` (قيد)، `Decision = 2.2` (قرار)، `TaskState = 2.0` (حالة مهمة)، `Fact = 1.6` (حقيقة)، `UserTurn = 1.2`، `AssistantTurn / Summary = 1.0`، `ToolCall = 0.7`، `ToolOutput = 0.5`.
+- **تلاشي الحداثة $D(\Delta t, x)$:** يتناقص للنصف كل $h = 12$ جولة وفق $2^{-(t_{\text{now}} - \text{turn}(x))/h}$، **مع أرضية دنيا `0.75`** للعناصر الهيكلية (`SystemRule`، `Constraint`، `Decision`) وللتعارضات المفتوحة `Contested` حتى لا تندثر قواعد الجولة الأولى مع الوقت.
+- **عقوبة التلخيص المتكرر $G(g(x))$:** تساوي $2^{-\max(g(x) - 1,\, 0)}$ (`1.0` للنص الأصلي `g = 0` وأول ملخص `g = 1`، ثم تهبط للضعف مع كل جيل تلخيص إضافي).
+
+<details>
+<summary>مثال عملي بالأرقام (خطوة بخطوة)</summary>
+
+نقيّم أربعة عناصر عند **`current_turn = 25`** (نصف العمر **`h = 12`**، نافذة تثبيت آخر الجولات **`last_k = 4`** أي 22..25، والمهمة النشطة **`T_active = ["migrate-beta"]`**):
+
+1. **العنصر A (`Constraint` من الجولة 1، `40 tok`، `Active`، مربوط بـ `migrate-beta`):**
+   - $E=1.0,\ R=1.0,\ W=2.5$
+   - التلاشي الخام $2^{-(25-1)/12} = 2^{-2} = 0.25$، لكن لأن نوعه هيكلي تُرفع الأرضية إلى $D = \max(0.25, 0.75) = \mathbf{0.75}$
+   - $V(A) = 1.0 \times 1.0 \times 2.5 \times 0.75 \times 1.0 = \mathbf{1.875}$
+   - الكثافة: $\rho(A) = \frac{1.875}{40} = \mathbf{0.046875}$
+
+2. **العنصر B (`ToolOutput` من الجولة 25، `2,000 tok`، `Active`، مربوط بـ `migrate-beta`):**
+   - $E=1.0,\ R=1.0,\ W=0.5,\ D = 2^0 = 1.0,\ G=1.0$
+   - $V(B) = \mathbf{0.500}$، والكثافة $\rho(B) = \frac{0.500}{2{,}000} = \mathbf{0.00025}$
+   - رغم أن العنصر B وصل **في هذه الجولة نفسها**، فإن كثافة القيد المختصر من الجولة 1 تتفوّق عليه بمقدار:
+     $$\frac{\rho(A)}{\rho(B)} = \frac{0.046875}{0.00025} = \mathbf{187.5\times}$$
+
+3. **العنصر C (`Decision` من الجولة 24، `120 tok`، `Superseded { by: "dec-beta" }`):**
+   - حتى وهو داخل آخر 4 جولات (`last_k = 4`)، فإن $E = \mathbf{0.0}$ تلغي التثبيت وتجعل $V(C) = \mathbf{0.0}$ $\implies$ يخرج فورًا.
+
+4. **العنصر D (`Decision` من الجولة 13، `60 tok`، `Contested`، مربوط بـ `migrate-beta`):**
+   - $E = \mathbf{1.2},\ R = 1.0,\ W = 2.2,\ D = \max(2^{-12/12}, 0.75) = \mathbf{0.75},\ G = 1.0$
+   - $V(D) = \mathbf{1.98}$، $\rho(D) = \mathbf{0.033}$، ويُثبّت كـ `ContestedBelief`.
+
+*(مُتحقَّق في `article_example_2_epistemic_vs_semantic_and_keep_score` داخل [`tests/invariants.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-compact/tests/invariants.rs).)*
+
+</details>
+
+<details>
+<summary>جرّب بنفسك</summary>
+
+عند **`current_turn = 25`** (`h = 12`، `last_k = 4`، `active_tasks = ["migrate-beta"]`)، احسب $V(x)$ و$\rho(x)$ لعنصر **`UserTurn` حجمه `120` وحدة** من **الجولة 13** حالته `Active` و**غير مربوط بأي مهمة** (`linked_tasks = []`). تذكّر التحقق: هل تنطبق أرضية `0.75` هنا؟
+
+<details>
+<summary>اكشف الإجابة والشرح</summary>
+
+عنصر `UserTurn` **ليس** قاعدة هيكلية (`kind.is_structural() == false`) وليس `Contested`، إذن أرضية `0.75` **لا تنطبق** هنا!
+
+- $E(x) = 1.0$ (`Active`)
+- $R(x) = \mathbf{0.40}$ (غير مربوط بمهام)
+- $W(\text{UserTurn}) = \mathbf{1.2}$
+- $D(12, \text{UserTurn}) = 2^{-(25 - 13)/12} = 2^{-1} = \mathbf{0.50}$
+- $G(0) = 1.0$
+
+$$
+V(x) = 1.0 \times 0.40 \times 1.2 \times 0.50 \times 1.0 = \mathbf{0.24}, \qquad
+\rho(x) = \frac{0.24}{120} = \mathbf{0.0020\text{ utility/token}}
+$$
+
+*(مُتحقَّق أيضًا في `article_example_2_epistemic_vs_semantic_and_keep_score`.)*
+
+</details>
+
+</details>
+
+### تعبئة الميزانية بخوارزمية الحقيبة (`0/1 Knapsack`) وحماية الجشع المعدّل
+
+بعد أن تأخذ العناصر المثبّتة مكانها أولًا بالترتيب (`SystemRule > ContestedBelief > ExplicitPin > RecentTurnWindow`)، يبقى من الميزانية $B_{\text{rem}} = B - B_{\text{pinned}}$ يجب تعبئته كمسألة **0/1 Knapsack**:
+
+$$
+\max_{S \subseteq \mathcal{C}} \sum_{x \in S} V(x)
+\quad\text{subject to}\quad
+\sum_{x \in S} \text{tok}(x) \le B_{\text{rem}}
+$$
+
+لماذا لا يكفي الترتيب البسيط حسب الكثافة $\rho(x)$ وحدها؟ لأن عنصرًا صغيرًا جدًا كثيفًا قد يدخل ويمنع عنصرًا كبيرًا ذا قيمة عالية من الدخول في المساحة المتبقية! وفق طريقة مارتيلو وتوث (1990)، تنفّذ [`select_under_budget`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-compact/src/score.rs) **<Term id="knapsack-selection" lang="ar">الجشع المعدّل (`Modified Density-Greedy`)</Term>**:
+
+$$
+S_{\text{chosen}} = \arg\max_{S \in \{S_{\text{greedy}},\, \{x_{\text{best}}\}\}} \sum_{x \in S} V(x)
+$$
+
+أي نقارن نتيجة الترتيب بالكثافة $S_{\text{greedy}}$ مع أفضل عنصر منفرد يتّسع للميزانية $\{x_{\text{best}}\}$، ما يضمن **$V(S_{\text{chosen}}) \ge \frac{1}{2}\,\text{OPT}$** (على الأقل نصف الحل المثالي) بزمن سريع $O(n \log n)$ حتى مع مئات آلاف الوحدات.
+
+<details>
+<summary>مثال عملي بالأرقام (خطوة بخطوة)</summary>
+
+**الجزء أ — تعبئة عدة عناصر تحت ميزانية $B = 100$ (منها `10` وحدات مثبّتة، المتبقي $B_{\text{rem}} = 90$):**
+
+عند الجولة 25 (`last_k = 0`، المهمة النشطة `"ship"`):
+
+- `k1` (`Constraint`، `30 tok`): $V = 2.50$، $\rho = 0.08333$
+- `k2` (`Fact`، `25 tok`): $V = 1.60$، $\rho = 0.06400$
+- `k3` (`UserTurn`، `45 tok`): $V = 1.20$، $\rho = 0.02667$
+
+الترتيب بالكثافة يأخذ `k1` (`30`) ثم `k2` (`30+25=55 <= 90`)، ولا يسع `k3` (`55+45=100 > 90`)، فيحقق $V = \mathbf{4.10}$ بحجم إجمالي `65` وحدة (شاملًا الـ `10` المثبتة)، وهو أعلى من `{k1}` وحده (`2.50`).
+
+**الجزء ب — فخ الجشع البسيط ($B_{\text{rem}} = 90$، `last_k = 0`):**
+
+- `tiny` (`ToolOutput`، الجولة 1، غير مربوط، `2 tok`): $V = \mathbf{0.05}$، $\rho = 0.05 / 2 = \mathbf{0.025}$
+- `anchor` (`TaskState`، الجولة 25، مهمّة نشطة، `90 tok`): $V = \mathbf{2.00}$، $\rho = 2.00 / 90 = \mathbf{0.02222}$
+
+الجشع العادي يرى $\rho(\text{tiny}) = 0.025 \gt 0.02222$ فيأخذ `tiny` (`2 tok`) ويبقى `88 < 90` فلا يدخل `anchor` وتضيع القيمة وتهبط إلى **`0.05`**. أمّا **Modified Greedy** فيفحص `{anchor}` وحده ($V = \mathbf{2.00}$)، ويُخرج `tiny` ليحقق فائدة أعلى بـ **$40.0\times$**!
+
+*(مُتحقَّق في `article_example_3_ib_knapsack_and_modified_greedy` داخل [`tests/invariants.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-compact/tests/invariants.rs).)*
+
+</details>
+
+<details>
+<summary>جرّب بنفسك</summary>
+
+الجشع المعدّل يضمن على الأقل $\frac{1}{2}\,\text{OPT}$ وليس الحل المثالي بالبرمجة الديناميكية (`DP`) دائمًا. لو كان $B_{\text{rem}} = 100$ وأمامنا ثلاثة عناصر: `(10 tok, V = 0.20)`، و`(45 tok, V = 0.72)`، و`(55 tok, V = 0.77)`، ماذا يختار Modified Greedy مقابل الحل الدقيق `0/1 Knapsack`؟
+
+<details>
+<summary>اكشف الإجابة والشرح</summary>
+
+احسب الكثافة لكل عنصر أولًا:
+
+- العنصر 1 (`10 tok`, `0.20`): $\rho = 0.020$
+- العنصر 2 (`45 tok`, `0.72`): $\rho = 0.016$
+- العنصر 3 (`55 tok`, `0.77`): $\rho = 0.014$
+
+- **Modified Greedy** يأخذ العنصر 1 (`10`) ثم العنصر 2 (`10 + 45 = 55`)، فلا يسع العنصر 3 (`55 + 55 = 110 > 100`)، بمجموع **$0.20 + 0.72 = \mathbf{0.92}$** (أفضل من `{العنصر 3} = 0.77`).
+- **الحل الدقيق `Exact DP`** يجمع `{العنصر 2، العنصر 3}` (`45 + 55 = 100`) بمجموع **$0.72 + 0.77 = \mathbf{1.49}$**.
+
+لاحظ أن الضمان متحقق: $0.92 / 1.49 \approx 0.617 \ge 0.50$، مع تفادي بطء $O(n B)$ في الميزانيات الكبيرة.
+
+</details>
+
+</details>
+
+---
+
+## 5. ترتيب الطبقات الأربع واقتصاديات الذاكرة المؤقتة (`KV-Cache`)
+
+مزوّدات النماذج اللغوية تطابق الذاكرة المؤقتة **بايتًا ببايت من الحرف صفر**. تغيير رقم واحد أو توقيت متجدّد في أعلى النص يكسر التخزين المؤقت لكل ما بعده، ويجبرك على دفع رسوم إعادة الكتابة الكاملة.
+
+لذلك يفرض `bunyan-compact` <Term id="kv-cache-stratification" lang="ar">ترتيبًا صارمًا من 4 طبقات</Term> من البداية الثابتة (`Frozen`) إلى الذيل المتغيّر (`WakePacket`)، مع بصمة **FIPS 180-4 SHA-256** مدمجة (`PrefixFingerprint`) بلا أي مكتبات خارجية:
+
+```mermaid
+flowchart LR
+  L0["Layer 0: Frozen (SystemRule & Schemas)"] -->|"H0 = SHA256(L0)"| L1["Layer 1: Warm (Constraints, Decisions, Facts)"]
+  L1 -->|"H1 = SHA256(L0 || L1)"| L2["Layer 2: Working (Append-Only Turns & Masked Stubs)"]
+  L2 -->|"H2 = SHA256(L0 || L1 || L2)"| L3["Layer 3: WakePacket (Dynamic Per-Turn Cue)"]
+  L3 -->|"H3 = Full Hash (Mutates Every Turn)"| END["Prefix Hit = L0 + L1 + L2 Preserved!"]
+```
+
+تغيير **الطبقة الثالثة `WakePacket` فقط** يترك بصمات `frozen_hash` و`frozen_warm_hash` و`frozen_warm_working_hash` متطابقة تمامًا عبر الجولات.
+
+### معادلات التكلفة الدقيقة لـ 3 استراتيجيات ونقطة التعادل $K^*$
+
+لتكن تكلفة الإدخال العادي $r_{\text{in}}$ (`$3.00/M` افتراضيًا)، وسعر كتابة الكاش $r_{\text{write}} = 1.25\,r_{\text{in}}$ (`$3.75/M`)، وسعر قراءة الكاش $r_{\text{read}} = 0.10\,r_{\text{in}}$ (`$0.30/M`)، فتكون نسبة الكتابة إلى القراءة $\alpha = r_{\text{write}} / r_{\text{read}} = \mathbf{12.5}$.
+
+عبر $K$ جولة متبقية، بحجم الجلسة الحالي $T_{\text{curr}}$، وحجم نقطة الحفظ المضغوطة $T_{\text{comp}}$، والزيادة لكل جولة $d$، وتنبيه الذيل $w$:
+
+$$
+\begin{aligned}
+C_{\text{broken}}(K) &= r_{\text{write}} \Bigl[ K(T_{\text{curr}} + w) + \frac{K(K+1)}{2}d \Bigr] \\
+C_{\text{stratified, warm}}(K) &= r_{\text{read}} \Bigl[ K\,T_{\text{curr}} + \frac{(K-1)K}{2}d \Bigr] + r_{\text{write}}\bigl[K(d + w)\bigr] \\
+C_{\text{reset}}(K) &= r_{\text{read}} \Bigl[ (K-1)T_{\text{comp}} + \frac{(K-1)K}{2}d \Bigr] + r_{\text{write}}\bigl[T_{\text{comp}} + K(d + w)\bigr]
+\end{aligned}
+$$
+
+بجعل $C_{\text{reset}}(K) \lt C_{\text{stratified, warm}}(K)$ تختفي حدود $d$ و$w$ المتساوية وتخرج لنا **<Term id="prefix-stability" lang="ar">نقطة التعادل للبدء من الصفر $K^*$</Term>**:
+
+$$
+T_{\text{comp}}(r_{\text{write}} - r_{\text{read}}) \lt K \,(T_{\text{curr}} - T_{\text{comp}}) \, r_{\text{read}}
+\quad\Longrightarrow\quad
+K^* = \frac{(\alpha - 1) \, T_{\text{comp}}}{T_{\text{curr}} - T_{\text{comp}}}
+$$
+
+```mermaid
+flowchart TD
+  START["evaluate_trigger() at Turn / Tool Boundary"] --> TTL{"Cache TTL Expired (>= 300s) & Compaction Saves >= 25%?"}
+  TTL -- "Yes (Cold Reset is Free!)" --> RESET["ColdResetCheckpoint"]
+  TTL -- "No (Cache Warm)" --> ROT{"Prompt >= 96k Hard Limit OR Epistemic Shock >= 1k tok?"}
+  ROT -- "Yes" --> RESET
+  ROT -- "No" --> BREAKEVEN{"Remaining Turns K > K* & Saves >= 5% USD?"}
+  BREAKEVEN -- "Yes" --> RESET
+  BREAKEVEN -- "No" --> MASKCHK{"Maskable ToolOutput >= 1,500 tok?"}
+  MASKCHK -- "Yes" --> MASK["MaskInPlace (MCP / Boundary Stubs)"]
+  MASKCHK -- "No" --> WARM["ResumeWarm (Keep --resume Prefix)"]
+```
+
+<details>
+<summary>مثال عملي بالأرقام (خطوة بخطوة)</summary>
+
+باستخدام التسعير الافتراضي (كتابة الكاش `$3.75/M`، وقراءة الكاش `$0.30/M`، $\alpha = 12.5$، مدة بقاء الكاش `TTL = 300s`):
+
+- **الحالة أ — جلسة متضخمة (`T_curr = 120,000`, `T_comp = 4,000`):**
+  $$K^* = \frac{(12.5 - 1) \times 4{,}000}{120{,}000 - 4{,}000} = \frac{46{,}000}{116{,}000} \approx \mathbf{0.40\text{ turns}}$$
+  البدء بجلسة مضغوطة جديدة يسترد تكلفته **من أول جولة**.
+
+- **الحالة ب — جلسة متوسطة (`T_curr = 40,000`, `T_comp = 12,000`, $d = 0, w = 0$, جلسة دافئة `idle = 60s`):**
+  $$K^* = \frac{11.5 \times 12{,}000}{40{,}000 - 12{,}000} = \frac{138{,}000}{28{,}000} \approx \mathbf{4.93\text{ turns}}$$
+  - لو بقي **$K = 3 \lt K^*$**: الاستمرار الدافئ يكلّف **`$0.0360`**، وهو أرخص من إعادة الضبط (**`$0.0522`**) $\implies$ القرار **`ResumeWarm`**.
+  - لو بقي **$K = 8 \gt K^*$**: الاستمرار الدافئ يكلّف **`$0.0960`** بينما إعادة الضبط تكلّف **`$0.0702`** $\implies$ القرار **`ColdResetCheckpoint`**!
+
+- **الحالة ج — مقارنة جلسة كاملة من 10 جولات (`T_curr = 60,000`, `T_comp = 6,000`, $K=10, d=1{,}000, w=200$, `idle = 60s`):**
+  - **`BrokenPrefix` (بادئة مكسورة):** **`$2.46375`**.
+  - **`StratifiedWarm` (مرتبة دافئة):** **`$0.23850`** (**أرخص بـ $10.33\times$**).
+  - **`ColdReset` (نقطة حفظ جديدة):** **`$0.09720`** (**أرخص بـ $25.35\times$** من المكسورة و**$2.45\times$** من الدافئة).
+
+*(مُتحقَّق في `article_example_4_kv_cache_breakeven_and_strategies` داخل [`tests/invariants.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-compact/tests/invariants.rs).)*
+
+</details>
+
+<details>
+<summary>جرّب بنفسك</summary>
+
+عُد للحالة **ب** (`T_curr = 40,000`, `T_comp = 12,000`, $d=0, w=0$) مع **`K = 3` جولات متبقية فقط** ($3 \lt K^* = 4.93$). عندما كانت الجلسة دافئة (`idle = 60s`)، تفوّق `ResumeWarm` (`$0.0360`) على `ColdReset` (`$0.0522`). الآن تخيّل أن المهندس أخذ استراحة قهوة **6 دقائق (`idle_secs = 360 >= 300s`)** فانتهت مدة صلاحية الكاش (`TTL`) لدى المزوّد. كم يصبح سعر كل خيار وما توصية `evaluate_trigger`؟
+
+<details>
+<summary>اكشف الإجابة والشرح</summary>
+
+بمجرد انتهاء الـ 300 ثانية، أول جولة على `--resume` ستفقد الكاش على أي حال وتدفع رسوم الكتابة الكاملة على الـ `40,000` وحدة كلها!
+
+- **`Stratified (بعد انتهاء TTL)`:** كتابة في الجولة 1 (`$0.1500`) + قراءتين في الجولتين 2 و3 (`$0.0240`) $\implies$ **`$0.1740`**.
+- **`ColdReset`:** يبقى ثابتًا عند **`$0.0522`**.
+- **التوفير:** $0.1740 - 0.0522 = \mathbf{0.1218\text{ USD}}$ (**خصم `70.0%`**)!
+
+لأن رسوم إعادة الكتابة ستُدفع حتمًا بعد انتهاء `TTL`، يقلب `evaluate_trigger` القرار فورًا إلى **`ColdResetCheckpoint`** حتى لو تبقّت 3 جولات فقط.
+
+</details>
+
+</details>
+
+---
+
+## 6. التبديل من القرص (`MemGPT Paging`) ونقاط الحفظ المضادّة للانجراف
+
+على نهج **MemGPT** (باكر وآخرون، 2023)، يتعامل `bunyan-compact` مع نافذة النموذج كذاكرة تشغيل سريعة ومحدودة (**`RAM`**)، ومع مخزن `CompactStore` (في الذاكرة أو في `SQLite`) كقرص صلب دائم (**`Disk`**):
+
+```mermaid
+flowchart LR
+  RAM["Active Prompt Window (OS RAM, Budget <= B)"]
+  ENG["CompactEngine (MMU / Page Table Manager)"]
+  DISK["CompactStore / SQLite (OS Disk: Unmodified Raw Items + DiskPointers)"]
+
+  RAM -->|"Masking / Budget Eviction -> Compact Stubs"| ENG
+  ENG -->|"Writes DiskPointer + SHA-256 Digest"| DISK
+  DISK -->|"page_in(scope, pointer_id) + SHA-256 Verify"| ENG
+  ENG -->|"Swap Raw Item Back into Working Layer"| RAM
+```
+
+أهم خاصية هنا: **الإخراج من النافذة لا يحذف أي بيانات**. كل بطاقة `[masked: N tokens, ref ptr:...]` أو سطر في فهرس `Checkpoint::render_markdown()` يشير إلى النص الخام الأصلي مع بصمة `SHA-256`. واستدعاء `engine.page_in(&scope, &pointer_id)` يعيده حرفيًا مع تأكيد `integrity_verified: true`.
+
+### متباينة معالجة البيانات ومنع انجراف التلخيص
+
+لماذا يبني `bunyan-compact` <Term id="anti-drift-checkpoint" lang="ar">نقاط الحفظ</Term> مباشرة من العناصر الخام—ويرفض تمامًا تلخيص ملخّص سابق؟
+
+تكرار التلخيص فوق تلخيص سابق يكوّن سلسلة ماركوف $H \to Z_1 \to Z_2 \to \dots \to Z_g$. وبحسب **متباينة معالجة البيانات (`Data Processing Inequality`)**:
+
+$$
+I(H; Y) \ge I(Z_1; Y) \ge I(Z_2; Y) \ge \dots \ge I(Z_g; Y)
+$$
+
+المعلومة التي تسقط في خطوة لا تعود أبدًا في الخطوة التالية، ومع الوقت تتشوّه الحدود الدقيقة ورموز الأخطاء إلى نص إنشائي عام. يمنع `bunyan-compact` هذا الانجراف بطريقتين:
+
+1. يجمّع [`compile_checkpoint`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-compact/src/checkpoint.rs) الأقسام المنظمة مباشرة (`system_rules`، `active_constraints`، `open_conflicts`، `active_tasks`، `recent_turns`، `wake_packet`) مع فهرس <Term id="disk-pointer" lang="ar">`evicted_pointers`</Term>—**بصفر تلخيص نثري** كوضع افتراضي.
+2. وعند استخدام [`Summarizer`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-compact/src/checkpoint.rs) اختياري (أو `DeterministicExtractiveSummarizer` بدون أي ذكاء اصطناعي)، تفرض [`validate_anti_drift`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-compact/src/checkpoint.rs) شرط **`summary_generation == 0 && kind != ItemKind::Summary`** وترفض أي ملخّص متكرر بخطأ `CheckpointError::RecursiveSummaryDrift`.
+
+<details>
+<summary>مثال عملي بالأرقام (خطوة بخطوة)</summary>
+
+لو افترضنا أن كل جولة تلخيص نثري تحفظ فقط $85\%$ من القيود والأرقام الدقيقة ($\eta = 0.85$):
+
+$$
+\text{Fidelity}(g) = 0.85^g \quad\Longrightarrow\quad \text{Fidelity}(5) = 0.85^5 = 0.443705\dots \approx \mathbf{44.4\%}
+$$
+
+بعد خمس جولات تلخيص متعاقبة فقط، **ضاع أكثر من نصف** القيود والشروط الدقيقة! في المقابل، تمرير `ItemKind::Summary` (`summary_generation = 1`) إلى `compile_checkpoint_with_summarizer` يرفض العملية فورًا بخطأ **`RecursiveSummaryDrift { generation: 1 }`**، بينما تجميع العناصر الأصلية (`generation = 0`) ينتج ملخصًا مربوطًا بمصادره عبر `source_item_ids` مع حفظ كل القيود في `active_constraints` بدقة **$100\%$**. *(مُتحقَّق في `article_example_5_anti_drift_generation_bound`.)*
+
+</details>
+
+<details>
+<summary>جرّب بنفسك</summary>
+
+تخيّل جلسة طويلة مرّت **بجولتي إعادة ضبط (`Checkpoint`)** (`generation = 1` عند الجولة 20، و`generation = 2` عند الجولة 40) مع تفعيل `compact_with_summarizer`. لماذا لا يطلق ذلك خطأ `RecursiveSummaryDrift`؟
+
+<details>
+<summary>اكشف الإجابة والشرح</summary>
+
+الرقم `Checkpoint.generation` يعدّ **مرات الحفظ للجلسة** (`1, 2, ...`)، بينما `ContextItem.summary_generation` يعدّ **عمق التلخيص النثري للعنصر**. عند الجولة 40، يسحب المحرك العناصر الأصلية الخام فقط من المخزن الدائم (`summary_generation == 0 && kind != ItemKind::Summary`) ولا يمرّر ملخص الجولة 20 أبدًا إلى الملخّص—فيبقى كل ملخص من **`generation == 1`** فوق أدلة خام جديدة.
+
+</details>
+
+</details>
+
+---
+
+## 7. جولة عملية قابلة للتشغيل على 40 جولة
+
+شغّل المحاكاة الكاملة ([`crates/bunyan-compact/examples/walkthrough.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-compact/examples/walkthrough.rs)) لتشاهد ضغط جلسة `Provider-Alpha` $\to$ `Provider-Beta` من `120,000` وحدة إلى `3,969`:
+
+```bash
+cargo run -p bunyan-compact --example walkthrough
+```
+
+المخرج الفعلي من التشغيل:
+
+```text
+========================================================================
+  bunyan-compact :: 40-Turn Provider-Reversal Compaction Walkthrough
+========================================================================
+
+[Turn 40 Trigger Evaluation]
+  Action          : ColdResetCheckpoint
+  Cache warm?     : true
+  Break-even K*   : 0.40 turns
+  Epistemic dirty : 5270 tok
+  Maskable logs    : 108511 tok
+
+[Compaction Receipt]
+  Tokens before        :  120000
+  Tokens after         :    3969
+  Reduction ratio      :  96.69%
+  Epistemically pruned : 3 items (5270 tok — 0 stale distractors remain)
+  Observation masked   : 16 items (108511 tok reclaimed)
+  Knapsack evicted     : 5 items
+  Open Contested kept  : 1 item(s)
+  Disk pointers saved  : 24
+
+[4-Layer KV-Cache Stability Check (Turn 40 -> Turn 41)]
+  Layer 0..2 hash equal? : true
+  Prefix cache hit       : 3889 / 3969 tok
+
+[10-Turn Projected KV-Cache Cost Table (d=1,000 tok/turn, idle=60s)]
+  Strategy               | Cached Read | Written Tok |   Total USD
+  -----------------------+-------------+-------------+------------
+  BrokenPrefix           |           0 |     1255800 | $  4.70925
+  StratifiedWarm (--res) |     1245000 |       10800 | $  0.41400
+  ColdReset (checkpoint) |       80721 |       14769 | $  0.07960
+  Cold-Reset savings     : $0.33440 vs. StratifiedWarm ($4.62965 vs. BrokenPrefix)
+
+[Live MemGPT page_in Recovery]
+  Pointer ID         : ptr:gateway-ops:migration-run-40:obs-alpha-bench
+  SHA-256 verified?  : true
+  Restored tokens    : 5000
+  Restored payload   : "Provider-Alpha 32-worker load test: p50=74ms p99=240ms throughput=810 req/s (FAILS 180ms SLA)."
+```
+
+---
+
+## 8. قاعدة SQLite، وخادم MCP، ومهارة الوكيل
+
+مثل باقي أركان «بُنيان»، تتجمع كل محوّلات التخزين والبروتوكول داخل `crates/bunyan-compact/` خلف <Term id="cargo-feature-flag" lang="ar">خيارات التفعيل في Cargo</Term> ومربوطة عبر <Term id="hexagonal-port" lang="ar">واجهة الفصل `CompactStore`</Term>:
+
+| خيار التفعيل | المحتوى | الاعتماديات الخارجية |
+| --- | --- | --- |
+| `default = []` | النواة الصافية بلا ملفات + `InMemoryCompactStore` (تخزين في الذاكرة) | `serde` و`thiserror` فقط (بصمة `SHA-256` مدمجة) |
+| `sqlite` | `SqliteCompactStore` (`src/sqlite.rs`): وضع `WAL` (كتابة سريعة وآمنة)، مفاتيح أجنبية `FKs`، جدول `schema_migrations`، وعزل `(scope, id)` | `rusqlite` (`bundled`)، `serde_json` |
+| `mcp` | `sqlite` + خادم `bunyan-compact-mcp` عبر `stdio JSON-RPC 2.0` (`--db`، `--scope`، 6 أدوات) + إضافة الوكيل ([`plugin/`](https://github.com/aboudzein/bunyan/tree/main/crates/bunyan-compact/plugin)) | نفس اعتماديات `sqlite` |
+
+أدوات `MCP` المتاحة: `compact_append_item`، و`compact_mark_epistemic`، و`compact_evaluate_trigger`، و`compact_run`، و`compact_page_in`، و`compact_estimate_cache_cost`.
+
+<details>
+<summary>إعداد سريع في Claude Code وCodex</summary>
+
+1. ابنِ البرنامج التنفيذي لـ `MCP` من جذر المشروع:
+
+```bash
+cargo build --release -p bunyan-compact --features mcp
+```
+
+2. سجّله في **Claude Code**:
+
+```bash
+claude mcp add --transport stdio bunyan-compact \
+  --env BUNYAN_COMPACT_DB="$HOME/.bunyan/compact.db" \
+  --env BUNYAN_COMPACT_SCOPE="default" \
+  -- /path/to/bunyan/target/release/bunyan-compact-mcp
+```
+
+3. أو في **Codex** (`~/.codex/config.toml`):
+
+```toml
+[mcp_servers.bunyan_compact]
+command = "/path/to/bunyan/target/release/bunyan-compact-mcp"
+args = ["--db", "/home/<user>/.bunyan/compact.db", "--scope", "default"]
+```
+
+انسخ [`crates/bunyan-compact/plugin/SKILL.md`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-compact/plugin/SKILL.md) إلى `.claude/skills/bunyan-compact/SKILL.md` (أو `~/.codex/skills/bunyan-compact/SKILL.md`) ليتّبع الوكيل ترتيب الطبقات الأربع ويستدعي `compact_page_in` تلقائيًا عند الحاجة.
+
+</details>
+
+---
+
+## 9. النظرية الثابتة مقابل التقديرات الهندسية — ومتى ينكسر النموذج؟
+
+يوضح كل ركن في «بُنيان» أين تنتهي البراهين العلمية وأين تبدأ التقديرات العملية وحدود النموذج:
+
+- **العلم الثابت:** *Context Rot* (Chroma، 2025)، *Lost in the Middle* (ليو وآخرون، 2023/2024)، *The Complexity Trap* لإخفاء المخرجات (NeurIPS 2025)، *Information Bottleneck* (1999)، *Data Processing Inequality* (2006)، نظرية الاختيار مقابل التوليد (2026)، الذاكرة الافتراضية `MemGPT` (2023)، خوارزمية الجشع المعدّل $\frac{1}{2}\text{-OPT}$ (1990)، وحسابات فواتير `KV-Cache`.
+- **اختيارات هندسية قابلة للتعديل:** نافذة الإخفاء `observation_window_turns = 10`، نصف العمر `half_life_turns = 12`، أرضية الحداثة الهيكلية `0.75`، تعزيز التعارضات `1.2`، أوزان أنواع العناصر، وتقدير الطول التقريبي `chars.div_ceil(4)`.
+- **أين ينكسر النموذج (حدود الصدق):**
+  1. **انقلاب القرارات بدون تحديث حالتها:** إذا لم يخبر النظامُ المحركَ أن المعلومة القديمة صارت `Superseded` أو `StaleDependent` (عبر `bunyan-revision` مثلًا)، فستبقى العناصر القديمة كـ `Active`.
+  2. **امتلاء الميزانية بالعناصر المثبّتة:** إذا زاد مجموع `SystemRule` و`Contested` و`pinned` و`last_k_turns` عن `target_token_budget`، يضطر المحرك لإخراج المثبّتات الأقل أولوية إلى `dropped_pinned` كي يحافظ على الحد الصارم للميزانية.
+  3. **إغلاق الجولات داخل `--resume`:** الغلاف الخارجي لا يعدّل الجولات الوسطى داخل جلسة بعيدة شغالة بدون كسر البادئة؛ لذا يعمل `MaskInPlace` عند نقاط العودة التي تملكها (`MCP` / `SDK`)، بينما يدير `ColdResetCheckpoint` حدود الجلسة.
+  4. **تقدير عدد الوحدات (`tokens`):** ملفات `JSON` المضغوطة والنصوص غير اللاتينية مثل العربية تختلف عن معدل 4 أحرف لكل وحدة؛ استخدم `.with_tokens(n)` بالعدّ الدقيق متى كانت الميزانية ضيقة.
+  5. **الجولات المتشابهة في المعنى بدون رابط:** إذا أعيدت صياغة نفس الفكرة في جولتين بدون `linked_claims` مشتركة، يُقيّم كل عنصر منهما بشكل مستقل.
+
+---
+
+## 10. جولة على الملفات بالترتيب
+
+ابدأ من الملف 1 وتابع حتى الملف 7:
+
+| الترتيب | الوحدة | ما الذي تبحث عنه |
+| --- | --- | --- |
+| 1 | [`src/item.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-compact/src/item.rs) | `ScopeId`، `SessionId`، `ItemId`، `ItemKind`، `CacheLayer`، `EpistemicState`، `DiskPointer`، وتوقيت `UTC` |
+| 2 | [`src/mask.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-compact/src/mask.rs) | المرحلة A: إخفاء مخرجات الأدوات وتنقية الباطل مع حفظ المجموع |
+| 3 | [`src/score.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-compact/src/score.rs) | معادلة `KeepScoreBreakdown` (`E * R * W * D * G`) + خوارزمية الحقيبة المعدّلة |
+| 4 | [`src/cache.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-compact/src/cache.rs) | `StratifiedPrompt`، بصمة `SHA-256` الخالصة، `evaluate_trigger`، وحسابات التكلفة بالدولار |
+| 5 | [`src/checkpoint.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-compact/src/checkpoint.rs) | بناء نقطة الحفظ `Checkpoint`، فحص `validate_anti_drift`، والملخّص الاستخراجي |
+| 6 | [`src/store.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-compact/src/store.rs) | واجهة الفصل `CompactStore` والتخزين في الذاكرة `InMemoryCompactStore` |
+| 7 | [`src/engine.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-compact/src/engine.rs) | الواجهة الرئيسية `CompactEngine<S>` لإنتاج `CompactionReceipt` و`page_in` |
+| — | [`src/sqlite.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-compact/src/sqlite.rs) | مخزن `SqliteCompactStore` (وضع `WAL`، المفاتيح الأجنبية، وعزل المشاريع والمستخدمين) |
+| — | [`src/bin/bunyan-compact-mcp.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-compact/src/bin/bunyan-compact-mcp.rs) | خادم `stdio JSON-RPC 2.0 MCP` (`6` أدوات) |
+| — | [`docs/CONCEPTS.md`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-compact/docs/CONCEPTS.md) | المراجع العلمية كاملة، والحدود الصريحة للنموذج |
+| — | [`docs/ADR-0001`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-compact/docs/ADR-0001-compact-architecture.md) | وثيقة القرار المعماري والمفاضلات |
+| — | [`tests/invariants.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-compact/tests/invariants.rs) | اختبارات الثوابت الرياضية وكل الأمثلة الرقمية المذكورة هنا |
+| — | [`examples/walkthrough.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-compact/examples/walkthrough.rs) | محاكاة الـ 40 جولة وجدول تكلفة `KV-Cache` |

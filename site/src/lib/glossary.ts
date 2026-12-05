@@ -22,10 +22,12 @@ export const MODULE_META: Record<
   compact: {
     crateName: 'bunyan-compact',
     enPath: withBase('/compact/'),
+    arPath: withBase('/ar/compact/'),
   },
   wake: {
     crateName: 'bunyan-wake',
     enPath: withBase('/wake/'),
+    arPath: withBase('/ar/wake/'),
   },
 };
 

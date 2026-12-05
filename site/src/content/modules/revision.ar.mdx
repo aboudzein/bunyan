@@ -1,7 +1,7 @@
 ---
-title: "bunyan-revision: مراجعة المعتقدات ثنائية الزمن وصيانة الحقيقة لدُويل"
+title: "bunyan-revision: تحديث الحقائق ثنائي الزمن وتتبع الاعتمادية (Doyle TMS)"
 crateName: "bunyan-revision"
-description: "نظرة معمّقة داخل bunyan-revision: الخانات المعيارية، الزمن الثنائي لسنودغراس، الرسوخ المعرفي في AGM، تتبّع الاعتمادية لدُويل، وميزات SQLite وMCP."
+description: "شرح مبسّط لحزمة bunyan-revision: عنوان المعلومة الموحّد، النموذج ثنائي الزمن، قواعد AGM ووزن المصدر، تتبع الاعتمادية Doyle TMS، وإضافات SQLite وMCP."
 date: 2026-12-05
 status: "live"
 repoPath: "crates/bunyan-revision"
@@ -10,46 +10,46 @@ lang: "ar"
 
 import Term from '../../components/Term.astro';
 
-`bunyan-revision` هو الركن الثاني في منظومة «بُنيان». وبينما تعالج الحزمة الأولى `bunyan-mnemonic` **الذاكرة البشرية** التي تقوى حين يستعيدها الإنسان قرب لحظة النسيان، ينمذج `bunyan-revision` **معتقدات العالم المتغيّرة** لدى الأنظمة البرمجية والوكلاء؛ حيث تتبدّل الحقائق مع الزمن، وتصطدم الشائعات الضعيفة بالأدلّة الموثّقة، وتفقد المهام والملفّات اللاحقة صلاحيتها بصمت متى ما تغيّرت الفرضية التي بُنيت عليها.
+`bunyan-revision` هي الركن الثاني في «بُنيان». وبينما تعالج الحزمة الأولى [`bunyan-mnemonic`](../../mnemonic/) **الذاكرة البشرية** التي تقوى عند تذكّرها قرب وقت النسيان، تدير `bunyan-revision` **الحقائق المتغيّرة** في البرامج والوكلاء الذكيين: حيث تتبدّل المعلومات مع الوقت، وتتصادم الشائعات الضعيفة مع الأدلة الموثّقة، وتصبح المهام والملفّات المبنية على معلومة قديمة غير صالحة بصمت ما لم ينبّهها أحد.
 
-كل ما داخل [`crates/bunyan-revision`](https://github.com/aboudzein/bunyan/tree/main/crates/bunyan-revision) يتّبع تصميمًا خالصًا بلا أي إدخال أو إخراج في النواة (`default = []`)، مع إمكانية تفعيل التخزين الدائم عبر SQLite (`sqlite`) وخادم JSON-RPC 2.0 عبر الإدخال القياسي (`mcp`) من خلال <Term id="cargo-feature-flag" lang="ar">رايات ميزات Cargo (Cargo Feature Flags)</Term>.
+كل ما داخل [`crates/bunyan-revision`](https://github.com/aboudzein/bunyan/tree/main/crates/bunyan-revision) مبني كنواة Rust نقية من غير ملفات أو شبكة (`default = []`: البناء الافتراضي الخالص)، مع <Term id="cargo-feature-flag" lang="ar">خيارات التفعيل الاختيارية في Cargo</Term> لإضافة التخزين الدائم عبر `SQLite` (قاعدة بيانات محلية في ملف واحد) عبر `sqlite` وخادم `MCP` (بروتوكول ربط الأدوات بالوكلاء عبر `stdio JSON-RPC 2.0`) عبر `mcp`.
 
 ---
 
-## قبل النظرية: مثال واقعي (المُدخَل ← ماذا يحدث ← المُخرَج)
+## قبل النظرية: مثال من الواقع (المدخل ← ماذا يحدث ← المخرج)
 
-تخيّل أنّ فريقك يستخدم `bunyan-revision` لمتابعة حالة الإصدار الحالي وقائمة المهام المرتبطة به.
+تخيّل أن فريقك يستخدم `bunyan-revision` لمتابعة أحدث إصدار للتطبيق وقائمة المهام المربوطة به.
 
 <div class="example-box">
 
-**الحالة الابتدائية:**
+**الوضع قبل التحديث:**
 
-- الاعتقاد النشط: `("App Release", "latest_version") = "v0.9"` (برتبة `Authoritative` منذ يوم الاثنين)
-- اعتمادية مسجّلة: مهمة معلّقة بعنوان `"Upload v0.9 to store"` مرتبطة على أنّها تعتمد على الادعاء `"v0.9"`
+- الحقيقة النشطة حاليًا: `("App Release", "latest_version") = "v0.9"` (من مصدر `Authoritative`: مصدر رسمي معتمد، منذ يوم الاثنين).
+- اعتماد مسجّل: مهمة معلّقة اسمها `"Upload v0.9 to store"` (رفع النسخة 0.9 للمتجر) مسجّلة على أنها تعتمد على الخبر `"v0.9"`.
 
-**المُدخَل:** يصل وسم إصدار رسمي موثوق `"v0.10"` إلى الخانة `("App Release", "latest_version")`.
+**المدخل:** يصل وسم إصدار رسمي جديد `"v0.10"` لنفس الخانة `("App Release", "latest_version")`.
 
 **ماذا يحدث (3 خطوات واضحة):**
 
-1. **مطابقة الخانة المعيارية:** يربط المحرّك التحديثَ بالخانة نفسها <Term id="canonical-claim-slot" lang="ar">خانة الادعاء المعيارية (Canonical Claim Slot)</Term> `("App Release", "latest_version")`, وهي معرّفة بوصفها <Term id="functional-slot" lang="ar">خانة أحادية القيمة (Functional Slot)</Term> لا تقبل سوى حقيقة نشطة واحدة في اللحظة الواحدة.
-2. **الاستبدال التاريخي غير المتلف:** لأنّ `"v0.10"` يحمل <Term id="epistemic-entrenchment" lang="ar">رسوخًا معرفيًا (Epistemic Entrenchment)</Term> مكافئًا أو أعلى ويتقدّم في الزمن، يُجري المحرّك <Term id="supersession" lang="ar">استبدالًا تاريخيًا (Supersession)</Term> يحفظ `"v0.9"` في السجل مع إغلاق نهايته الزمنية بدل حذفه.
-3. **تتبّع الاعتمادية:** يسير <Term id="doyle-tms" lang="ar">نظام صيانة الحقيقة لدُويل (Doyle TMS)</Term> عبر روابط التبرير الخارجة من `"v0.9"`, فيلتقط فورًا كل مهمة أو مَخرج بُني عليه.
+1. **مطابقة العنوان الموحّد:** يوجّه المحرك التحديث إلى نفس <Term id="canonical-claim-slot" lang="ar">عنوان المعلومة الموحّد (`Canonical Claim Slot`)</Term> `("App Release", "latest_version")`, المعرّف كـ <Term id="functional-slot" lang="ar">خانة قيمة واحدة (`Functional Slot`)</Term> لا تقبل سوى حقيقة نشطة واحدة في اللحظة نفسها.
+2. **الاستبدال بدون حذف:** لأن `"v0.10"` يحمل <Term id="epistemic-entrenchment" lang="ar">وزن مصدر (`Epistemic Entrenchment`)</Term> مساويًا أو أعلى ويتقدّم في الزمن، ينفّذ المحرك <Term id="supersession" lang="ar">استبدالًا بدون حذف (`Supersession`)</Term>: يُبقي `"v0.9"` محفوظة في السجل ويغلق وقت انتهائها بدل مسحها.
+3. **تتبّع المهام المعتمدة عليها:** يمشي <Term id="doyle-tms" lang="ar">نظام تتبّع الاعتمادية (`Doyle TMS`)</Term> على كل الروابط الخارجة من `"v0.9"`، فيلتقط فورًا كل مهمة أو ملف مبني عليها.
 
-**المُخرَج الدقيق:**
+**المخرج الدقيق:**
 
-- يصبح `"v0.10"` هو الادعاء **`Active`** في `("App Release", "latest_version")`.
-- ينتقل `"v0.9"` إلى حالة **`Superseded`** مع طابع إغلاقه الزمني لإعادة الاسترجاع التاريخي.
-- يخرج <Term id="invalidation-event" lang="ar">حدث إبطال (`InvalidationEvent`)</Term> حتمي يوسم المهمة `"Upload v0.9 to store"` بأنّها **STALE (قديمة/متجاوزة)**، ويشير صراحةً إلى البديل `"v0.10"`.
+- تصبح `"v0.10"` هي الحقيقة **`Active`** (النشطة الآن) في `("App Release", "latest_version")`.
+- تنتقل `"v0.9"` إلى حالة **`Superseded`** (استُبدلت بمعلومة أحدث) مع تسجيل وقت إغلاقها للمراجعة التاريخية.
+- يخرج <Term id="invalidation-event" lang="ar">إشعار سقوط صلاحية (`InvalidationEvent`)</Term> حتمي يعلّم المهمة `"Upload v0.9 to store"` بأنها **`STALE`** (قديمة وتحتاج إعادة نظر)، ويذكر بالاسم أن البديل هو `"v0.10"`.
 
 </div>
 
-**وماذا لو اختلف زميلان غير موثّقَين بدل ذلك؟** تخيّل أنّ أحد الزملاء أبلغ أنّ موعد النشر هو `"الجمعة"` وأبلغ آخر في التوقيت نفسه أنّ الموعد `"الثلاثاء"` بالسلطة نفسها وبداية الصلاحية نفسها. بدل تغليب آخر رسالة وصلت بصمت، يوسم `bunyan-revision` الادعاءَين معًا بحالة <Term id="contested-conflict" lang="ar">نزاع مُعلَّق (`Contested`)</Term> داخل سجل نزاع صريح حتّى يأتي دليل أرجح أو حسم بشري.
+**وماذا لو اختلف زميلان غير موثّقَين بدل ذلك؟** تخيّل أن زميلًا كتب أن موعد النشر هو `"الجمعة"` وكتب آخر في نفس الوقت ونفس درجة الثقة أنه `"الثلاثاء"`. بدل أن يفوز آخر من أرسل الرسالة بصمت، يضع `bunyan-revision` الخبرين معًا في حالة <Term id="contested-conflict" lang="ar">تعارض مفتوح (`Contested`)</Term> داخل سجل نزاع صريح حتى يأتي دليل أقوى أو يحسمه الإنسان.
 
 ---
 
 ## نظرة معمارية شاملة
 
-تتجمّع أربع مسؤوليات في ركن متماسك واحد؛ لأنّ الفصل القسري بين *أين* تتصادم الحقائق، و*متى* كانت صحيحة، و*أيّها* يبقى، و*من* يعتمد عليها يولّد تشابكًا دائريًا بين الجداول:
+تتجاور أربع مهام في حزمة واحدة متماسكة؛ لأن فصل *مكان* تصادم الحقائق، عن *وقت* صحتها، عن *من* يفوز فيها، عن *من* يعتمد عليها يخلق تشابكًا دائريًا بين الجداول:
 
 ```mermaid
 flowchart TD
@@ -75,47 +75,47 @@ flowchart TD
   E -.-> MCP
 ```
 
-يمرّ كل تغيير للحالة عبر [`RevisionEngine`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-revision/src/engine.rs)، فيجمع تحديث المعتقدات مع سجلّات [`InvalidationEvent`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-revision/src/tms.rs) الحتمية الجاهزة لأنماط <Term id="transactional-outbox" lang="ar">صندوق الصادر الذرّي (Transactional Outbox)</Term> داخل إيصال واحد (`RevisionReceipt`).
+كل تعديل في الحالة يمر عبر [`RevisionEngine`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-revision/src/engine.rs)، الذي يجمع تحديث الحقائق مع إشعارات [`InvalidationEvent`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-revision/src/tms.rs) الجاهزة لأنماط <Term id="transactional-outbox" lang="ar">جدول التنبيهات المحفوظ مع البيانات (`Transactional Outbox`)</Term> داخل إيصال واحد `RevisionReceipt` (إيصال التحديث).
 
 ---
 
-## 1. الخانات المعيارية للادعاءات وتعدّدية القيم
+## 1. عنوان المعلومة الموحّد وخانة القيمة الواحدة أم المتعدّدة
 
-قبل أن يكشف أي محرّك وجود تناقض، لا بدّ أن يتّفق التصريحان على **السؤال نفسه**. يربط [`SlotKey`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-revision/src/slot.rs) (<Term id="canonical-claim-slot" lang="ar">خانة الادعاء المعيارية</Term>) ثلاثة مكوّنات للهوية مع قيد التعدّد:
+قبل أن يكتشف المحرك وجود تناقض، لا بد أن يتحدث التصريحان عن **نفس السؤال بالضبط**. يجمع [`SlotKey`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-revision/src/slot.rs) (<Term id="canonical-claim-slot" lang="ar">عنوان المعلومة الموحّد</Term>) ثلاثة معرّفات مع قاعدة التكرار `Cardinality` (هل تقبل قيمة واحدة أم عدة قيم):
 
 $$
 \text{Slot} = (\text{ScopeId},\; \text{EntityKey},\; \text{AttributeKey},\; \text{Cardinality})
 $$
 
-- **عزل المستأجرين عبر `ScopeId`:** يفصل كل ادعاء ونزاع واعتمادية وحدث إبطال حسب مساحة العمل أو البيئة أو الوكيل دون تضاعف الجداول.
-- **<Term id="functional-slot" lang="ar">الخانات الأحادية القيمة (`Functional`)</Term>:** لا يجوز وجود أكثر من ادعاء واحد نشط غير متنازع عليه في أي لحظة زمنية متداخلة (مثل `latest_release` و`primary_region` و`owner`). وأي تصريح مخالف متزامن يؤدّي إلى <Term id="supersession" lang="ar">استبدال</Term>، أو رفض لضعف الرسوخ، أو فتح <Term id="contested-conflict" lang="ar">نزاع `Contested`</Term> صريح.
-- **<Term id="set-valued-slot" lang="ar">الخانات متعدّدة القيم (`SetValued`)</Term>:** تتعايش القيم المختلفة في الوقت نفسه (مثل `supported_targets` و`maintainers` و`tags`)، بينما تعزّز القيم المكرّرة الثقة عبر <Term id="noisy-or" lang="ar">دمج Noisy-OR</Term> دون تكرار الصفوف.
+- **عزل المشاريع عبر `ScopeId` (نطاق العمل):** يفصل كل خبر وتعارض واعتمادية وإشعار حسب المشروع أو البيئة أو الوكيل من غير تكرار الجداول.
+- **<Term id="functional-slot" lang="ar">خانة القيمة الواحدة (`Functional`)</Term>:** لا تسمح بوجود أكثر من معلومة نشطة واحدة غير متنازع عليها في وقت متداخل (مثل `latest_release` أحدث إصدار، أو `primary_region` المنطقة الرئيسية، أو `owner` المسؤول). أي خبر مخالف متزامن يؤدي إمّا إلى <Term id="supersession" lang="ar">استبدال بدون حذف</Term>، أو رفض لضعف المصدر، أو فتح <Term id="contested-conflict" lang="ar">تعارض `Contested`</Term> صريح.
+- **<Term id="set-valued-slot" lang="ar">خانة القيم المتعدّدة (`SetValued`)</Term>:** تتعايش فيها القيم المختلفة معًا (مثل `supported_targets` المنصات المدعومة، أو `maintainers` المشرفين، أو `tags` الوسوم)، بينما تعزّز القيم المكررة ثقتها عبر <Term id="noisy-or" lang="ar">معادلة `Noisy-OR`</Term> دون تكرار الصفوف.
 
 <details>
-<summary>مثال عملي مشروح (خطوة بخطوة)</summary>
+<summary>مثال عملي بالأرقام (خطوة بخطوة)</summary>
 
 تخيّل ثلاث إشارات تصل في النطاق `"release-ops"` للكيان `"repo:bunyan"`:
 
-1. الادعاء `c1` يستهدف الخانة الأحادية `("release-ops", "repo:bunyan", "latest_release")` بالقيمة `"v0.9.0"`.
-2. الادعاء `t1` يستهدف الخانة متعدّدة القيم `("release-ops", "repo:bunyan", "supported_targets")` بالقيمة `"x86_64-unknown-linux-gnu"`.
-3. الادعاء `t2` يستهدف الخانة نفسها `supported_targets` بالقيمة `"aarch64-apple-darwin"`.
+1. الخبر `c1` يستهدف الخانة الأحادية `("release-ops", "repo:bunyan", "latest_release")` بالقيمة `"v0.9.0"`.
+2. الخبر `t1` يستهدف خانة القيم المتعدّدة `("release-ops", "repo:bunyan", "supported_targets")` بالقيمة `"x86_64-unknown-linux-gnu"`.
+3. الخبر `t2` يستهدف نفس خانة `supported_targets` بالقيمة `"aarch64-apple-darwin"`.
 
 النتيجة:
 
-- إضافة `t2` **توسّع** مجموعة `supported_targets` دون استبدال `t1`: يعيد `active_beliefs` القيمتَين معًا.
-- أمّا إرسال `"aarch64-apple-darwin"` إلى خانة أحادية فيعزّز القيمة المطابقة أو يتصادم مع القيمة القائمة؛ ومحاولة خلط `Functional` مع `SetValued` على الإحداثي نفسه تفشل فورًا بخطأ `RevisionError::CardinalityMismatch`.
+- إضافة `t2` **توسّع** قائمة `supported_targets` بدون استبدال `t1`: فيعيد `active_beliefs` القيمتين معًا.
+- أمّا إرسال `"aarch64-apple-darwin"` إلى خانة قيمة واحدة فيقوّي القيمة المطابقة أو يتصادم مع القائمة؛ ومحاولة خلط `Functional` مع `SetValued` على نفس العنوان تفشل فورًا بخطأ `RevisionError::CardinalityMismatch` (عدم تطابق نوع الخانة).
 
 </details>
 
 <details>
-<summary>اختبر فهمك بنفسك</summary>
+<summary>جرّب بنفسك</summary>
 
-افترض أنّ الخدمة A تكتب `(scope="prod", entity="bunyan", attribute="version", value="0.10.0")` بينما تكتب الخدمة B `(scope="prod", entity="repo:bunyan", attribute="latest_release", value="0.9.0")`. كلتا الخانتين من نوع `Functional`. هل سيفتح `bunyan-revision` تناقضًا بينهما؟
+افترض أن الخدمة A تكتب `(scope="prod", entity="bunyan", attribute="version", value="0.10.0")` بينما تكتب الخدمة B `(scope="prod", entity="repo:bunyan", attribute="latest_release", value="0.9.0")`. كلتا الخانتين من نوع `Functional`. هل سيكتشف `bunyan-revision` تعارضًا بينهما؟
 
 <details>
-<summary>اكشف الإجابة والحدس الهندسي</summary>
+<summary>اكشف الإجابة والشرح</summary>
 
-**لا.** زوج `(entity, attribute)` مختلف في الحالتين (`"bunyan.version"` مقابل `"repo:bunyan.latest_release"`), لذا يتّجه كل تصريح إلى `SlotKey` مستقل. محرّكات مراجعة المعتقدات تكتشف التناقض *داخل الخانة المعيارية الواحدة فقط*—ولذلك تقع مسؤولية توحيد الأسماء المترادفة قبل دخول بوابة الخانة.
+**لا.** زوج `(entity, attribute)` مختلف في الحالتين (`"bunyan.version"` مقابل `"repo:bunyan.latest_release"`), لذا يذهب كل خبر إلى `SlotKey` مستقل. المحرك يكتشف التناقض *داخل نفس العنوان الموحّد فقط*—ولذلك يجب توحيد الأسماء المتشابهة قبل إدخالها للمحرك.
 
 </details>
 
@@ -123,9 +123,9 @@ $$
 
 ---
 
-## 2. الحقيقة ثنائية الزمن (زمن الصلاحية $\times$ زمن المعاملة)
+## 2. الزمن الثنائي (`Valid Time` × `Transaction Time`)
 
-استنادًا إلى أعمال **ريتشارد سنودغراس** (*The TSQL2 Temporal Query Language*، 1995؛ *Developing Time-Oriented Database Applications in SQL*، 1999) ومعماريات الذاكرة الزمنية للوكلاء مثل **Zep / Graphiti** (راسموسن وآخرون، 2025)، يعتمد كل [`Claim`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-revision/src/claim.rs) على <Term id="bitemporal" lang="ar">نموذج ثنائي الزمن (Bi-Temporal Model)</Term> يجمع محورَين متعامدَين بنصف-فترات مفتوحة: <Term id="valid-time" lang="ar">زمن الصلاحية (Valid Time)</Term> ($t_v$، متى كانت الحقيقة سارية في الواقع) و<Term id="transaction-time" lang="ar">زمن المعاملة (Transaction Time)</Term> ($t_x$، متى دوّنها النظام أو راجعها):
+استنادًا إلى أعمال **ريتشارد سنودغراس** (1995/1999) ومعماريات الذاكرة الزمنية مثل **Zep / Graphiti** (2025)، يستخدم كل [`Claim`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-revision/src/claim.rs) <Term id="bitemporal" lang="ar">نموذجًا ثنائي الزمن (`Bi-Temporal Model`)</Term> بفترات نصف مفتوحة على محورين مستقلين: <Term id="valid-time" lang="ar">وقت الصلاحية في الواقع (`Valid Time`)</Term> ($t_v$: متى كان الخبر صحيحًا فعليًا) و<Term id="transaction-time" lang="ar">وقت التسجيل في النظام (`Transaction Time`)</Term> ($t_x$: متى سمعه النظام أو استبدله):
 
 $$
 \text{Believed}(c, t_v, t_x) \iff r_{\text{at}}(c) \le t_x \;\land\;
@@ -136,7 +136,7 @@ t_v \in [v_{\text{from}}(c),\; v_{\text{until}}(c)), & \text{if } t_x \ge s_{\te
 \end{cases}
 $$
 
-الاحتفاظ بحدّ النهاية الأصلي الثابت $v_{\text{asserted}}(c)$ (`asserted_valid_until`) إلى جانب الحدّ المعدّل بعد المراجعة $v_{\text{until}}(c)$ (`valid_until`) يتيح إعادة العرض الدقيق لسنودغراس (Two-Rectangle Replay) من دون استنساخ الصفوف مع كل تعديل:
+حفظ النهاية الأصلية $v_{\text{asserted}}(c)$ (`asserted_valid_until`) بجانب النهاية المعدّلة بعد المراجعة $v_{\text{until}}(c)$ (`valid_until`) يسمح بإعادة تمثيل أي نقطة في المحورين (**`Two-Rectangle Replay`**: إعادة العرض الثنائية لسنودغراس) من غير تكرار الصفوف مع كل تعديل:
 
 ```mermaid
 flowchart LR
@@ -150,27 +150,27 @@ flowchart LR
   end
 ```
 
-بفضل ذلك يوفّر [`src/query.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-revision/src/query.rs) ثلاثة استعلامات زمنية دقيقة:
+بفضل هذا التصميم يوفّر [`src/query.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-revision/src/query.rs) ثلاثة استعلامات زمنية دقيقة:
 
-| الاستعلام | السؤال الذي يجيب عنه | الحالات المشمولة |
+| الاستعلام | السؤال الذي يجيب عنه | الحالات التي يشملها |
 | --- | --- | --- |
-| `active_beliefs(scope, now)` | ما الذي نقبله كحقيقة الآن؟ | `Active` التي تغطّي `now` |
-| `as_of_valid_time(scope, t_v)` | في ضوء كل ما نعلمه اليوم، ماذا كان ساريًا عند زمن الواقع $t_v$؟ | `Active` و`Superseded` و`Expired` عند $t_v$ (تستبعد `Retracted` والنزاعات المفتوحة) |
-| `as_of_bitemporal(scope, t_v, t_x)` | ما الذي كان يعتقده النظام عند زمن المعاملة $t_x$ بشأن زمن الواقع $t_v$؟ | إعادة عرض سنودغراس الكاملة عند $t_x$ |
+| `active_beliefs(scope, now)` | ما الذي نصدّقه الآن؟ | `Active` (النشطة) التي تغطّي `now` |
+| `as_of_valid_time(scope, t_v)` | بناءً على كل ما نعرفه اليوم، ما الذي كان صحيحًا في الواقع عند الوقت $t_v$؟ | `Active` و`Superseded` (المستبدلة) و`Expired` (المنتهية) عند $t_v$ (تستبعد المسحوبة `Retracted` والتعارضات المفتوحة) |
+| `as_of_bitemporal(scope, t_v, t_x)` | ما الذي كان يظنّه النظام عند وقت التسجيل $t_x$ عن وقت الواقع $t_v$؟ | إعادة بناء حالة النظام كاملةً كما كانت عند $t_x$ |
 
 <details>
-<summary>مثال عملي مشروح (خطوة بخطوة)</summary>
+<summary>مثال عملي بالأرقام (خطوة بخطوة)</summary>
 
 تتبّع حدثين على الخانة الأحادية `("article-ex", "repo:bunyan", "latest_release")`:
 
-1. عند `2026-12-01T09:00:00Z` (`t0`), نثبّت `c1 = "v0.9.0"` (`valid_from = t0`, `recorded_at = t0`, `asserted_valid_until = None`).
-2. عند `2026-12-01T10:00:00Z` (`t1`), نعزّز `c1` بثقة `0.60` لتصبح الثقة `0.88`.
-3. عند `2026-12-03T15:00:00Z` (`t3`), نثبّت `c4 = "v0.10.0"` (`valid_from = t3`, `recorded_at = t3`). وبما أنّ `t3 > t0`، ينتقل `c1` إلى `Superseded` مع `valid_until = Some(t3)` و`superseded_at = Some(t3)`, مع بقاء `asserted_valid_until = None`.
+1. عند `2026-12-01T09:00:00Z` (`t0`), نسجّل `c1 = "v0.9.0"` (`valid_from = t0`, `recorded_at = t0`, `asserted_valid_until = None`).
+2. عند `2026-12-01T10:00:00Z` (`t1`), نؤكد `c1` بثقة `0.60` لترتفع الثقة إلى `0.88`.
+3. عند `2026-12-03T15:00:00Z` (`t3`), نسجّل `c4 = "v0.10.0"` (`valid_from = t3`, `recorded_at = t3`). وبما أن `t3 > t0`، ينتقل `c1` إلى `Superseded` مع `valid_until = Some(t3)` و`superseded_at = Some(t3)`، بينما تبقى `asserted_valid_until = None`.
 
 قارن الآن نتائج الاستعلامات الثلاثة:
 
-- `as_of_bitemporal(scope, valid_at = 2026-12-02T00:00:00Z, recorded_at = 2026-12-02T00:00:00Z)`: بما أنّ 2 ديسمبر يسبق `t3`، لم يكن `c1` قد استُبدل بعد ← يعيد **`"v0.9.0"`** (`conf = 0.88`).
-- `as_of_valid_time(scope, valid_at = 2026-12-03T15:00:00Z)`: الفترة نصف المفتوحة `[t0, t3)` تستبعد لحظة النهاية `t3` من `c1` وتشمل `[t3, inf)` في `c4` ← يعيد **`"v0.10.0"`**.
+- `as_of_bitemporal(scope, valid_at = 2026-12-02T00:00:00Z, recorded_at = 2026-12-02T00:00:00Z)`: لأن 2 ديسمبر يسبق `t3`، لم يكن `c1` قد استُبدل بعد ← يعيد **`"v0.9.0"`** (`conf = 0.88`).
+- `as_of_valid_time(scope, valid_at = 2026-12-03T15:00:00Z)`: الفترة نصف المفتوحة `[t0, t3)` تستبعد لحظة `t3` من `c1` وتشمل `[t3, inf)` في `c4` ← يعيد **`"v0.10.0"`**.
 - `as_of_bitemporal(scope, valid_at = 2026-12-04T00:00:00Z, recorded_at = 2026-12-04T00:00:00Z)`: يعيد **`"v0.10.0"`** (`conf = 0.99`).
 
 *(مُتحقَّق برمجيًا في [`tests/invariants.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-revision/tests/invariants.rs).)*
@@ -178,14 +178,14 @@ flowchart LR
 </details>
 
 <details>
-<summary>اختبر فهمك بنفسك</summary>
+<summary>جرّب بنفسك</summary>
 
-يوم الاثنين (`t1`), أفاد ادعاء من رتبة `Reported` اسمه `oncall-1` بأنّ المناوب `"alice"` بدءًا من الاثنين (`valid_from = t1, recorded_at = t1`). وفي يوم الخميس (`t4`), وصل تصحيح رسمي `Authoritative` اسمه `oncall-2` يثبت أنّ المناوب كان `"bob"` بأثر رجعي منذ الاثنين (`valid_from = t1, recorded_at = t4`). ماذا سيعيد `as_of_valid_time(scope, t2)` (الثلاثاء) بعد تصحيح الخميس؟
+يوم الاثنين (`t1`), وصل خبر برتبة `Reported` (منقول) اسمه `oncall-1` يقول إن المناوب `"alice"` بدءًا من الاثنين (`valid_from = t1, recorded_at = t1`). وفي يوم الخميس (`t4`), وصل تصحيح رسمي `Authoritative` (معتمد) اسمه `oncall-2` يثبت أن المناوب كان `"bob"` بأثر رجعي منذ الاثنين (`valid_from = t1, recorded_at = t4`). ماذا سيعيد `as_of_valid_time(scope, t2)` (الثلاثاء) بعد تصحيح الخميس؟
 
 <details>
-<summary>اكشف الإجابة والحدس الهندسي</summary>
+<summary>اكشف الإجابة والشرح</summary>
 
-سيعيد **`"bob"` فقط**. لأنّ `oncall-2.valid_from == oncall-1.valid_from`، يغلق الاستبدال نهاية `oncall-1` عند `valid_until = Some(t1)`—ما يقلّص مداه الصالح إلى الفترة الفارغة `[t1, t1)`. أمّا `as_of_bitemporal(scope, t2, t2)` فسيظلّ صادقًا ويعيد `"alice"`؛ لأنّ ذلك هو بالضبط ما كان يعتقده النظام يوم الثلاثاء قبل وصول تدقيق الخميس.
+سيعيد **`"bob"` فقط**. لأن `oncall-2.valid_from == oncall-1.valid_from`، يغلق الاستبدال نهاية `oncall-1` عند `valid_until = Some(t1)`—ما يقلّص مداه الصالح إلى الفترة الفارغة `[t1, t1)`. أمّا `as_of_bitemporal(scope, t2, t2)` فسيظل صادقًا ويعيد `"alice"` لأن هذا فعلًا ما كان يظنه النظام يوم الثلاثاء قبل وصول تصحيح الخميس.
 
 </details>
 
@@ -193,9 +193,9 @@ flowchart LR
 
 ---
 
-## 3. مراجعة المعتقدات وفق AGM، والرسوخ المعرفي، والنزاعات
+## 3. قواعد `AGM`، ووزن المصدر، وحل التعارضات
 
-تضع نظرية **<Term id="agm-belief-revision" lang="ar">مراجعة المعتقدات وفق AGM</Term>** (ألتشورون وغاردنفورس وماكينسون، 1985) ثلاث عمليات أساس على حالة المعرفة $K$:
+تحدد نظرية **<Term id="agm-belief-revision" lang="ar">تحديث الحقائق `AGM` (`AGM Belief Revision`)</Term>** (ألتشورون وغاردنفورس وماكينسون، 1985) ثلاث عمليات أساسية على حالة المعرفة $K$:
 
 $$
 \begin{aligned}
@@ -205,19 +205,23 @@ K * \varphi &= (K \div \neg \varphi) + \varphi \quad\text{(Levi Identity: revise
 \end{aligned}
 $$
 
-وبدل التسليم الأعمى لقاعدة «الرسالة الأحدث تفوز دائمًا» (*Success postulate*)، يرتّب مبدأ **<Term id="epistemic-entrenchment" lang="ar">الرسوخ المعرفي (Epistemic Entrenchment)</Term>** (غاردنفورس وماكينسون، 1988) و**المراجعة غير المسبوقة بالأولوية** (هانسون، 1999) المعتقدات على سلّم رتب $\varphi \preceq \psi$:
+(أي: **`Expansion`** توسيع بإضافة معلومة غير متعارضة، و**`Contraction`** تقليص بسحب معلومة وتوابعها بأمان، و**`Revision`** مراجعة تجمع السحب مع الإضافة وفق **`Levi Identity`** متطابقة ليفي).
+
+وبدل قبول قاعدة «من وصل أخيرًا يفوز دائمًا» (*`Success postulate`*)، يرتّب مبدأ **<Term id="epistemic-entrenchment" lang="ar">وزن المصدر (`Epistemic Entrenchment`)</Term>** (1988) ومراجعة هانسون التي تفحص المصدر أولًا (1999) الحقائق على سلّم من خمس رتب $\varphi \preceq \psi$:
 
 $$
 \text{Inferred (10)} \prec \text{Reported (20)} \prec \text{Observed (30)} \prec \text{Authoritative (40)} \prec \text{Axiomatic (50)}
 $$
 
-أمّا التأكيدات المستقلّة للقيمة النشطة نفسها فتُدمج ثقتها عبر معادلة **<Term id="noisy-or" lang="ar">Noisy-OR</Term>**:
+(من الرتبة الأضعف إلى الأقوى: `Inferred` مستنتج/تخمين < `Reported` منقول < `Observed` مرصود من قياس < `Authoritative` مصدر رسمي معتمد < `Axiomatic` قاعدة ثابتة).
+
+أمّا التأكيدات المستقلة لنفس الحقيقة النشطة فتُدمج ثقتها عبر معادلة **<Term id="noisy-or" lang="ar">`Noisy-OR`</Term>** (بوابة الجمع الاحتمالي المستقل):
 
 $$
 c_{1 \oplus 2} = 1 - (1 - c_1)(1 - c_2)
 $$
 
-يمرّ كل ادعاء بدورة حياة صريحة وغير متلفة بدل أوامر `UPDATE` و`DELETE` المدمرة:
+يمرّ كل ادعاء بدورة حياة واضحة من غير مسح، بدل أوامر `UPDATE` (التعديل الماحي) و`DELETE` (الحذف المباشر) في قواعد البيانات التقليدية:
 
 ```mermaid
 stateDiagram-v2
@@ -233,26 +237,26 @@ stateDiagram-v2
 ```
 
 <details>
-<summary>مثال عملي مشروح (خطوة بخطوة)</summary>
+<summary>مثال عملي بالأرقام (خطوة بخطوة)</summary>
 
 تتبّع أربعة أحداث على الخانة الأحادية `("article-ex", "repo:bunyan", "latest_release")`:
 
-1. `c1 = "v0.9.0"` (`Observed`, `conf = 0.70`) عند `09:00` ← **`Expanded`**.
-2. `c2 = "v0.9.0"` (`Observed`, `conf = 0.60`) عند `10:00` ← **`Reinforced`**: يدمج `c1` مصدر `c2` وتُحدَّث الثقة إلى $1 - (1 - 0.70)(1 - 0.60) = 1 - 0.12 = 0.88$.
-3. `c3 = "v0.9.1-rc1"` (`Inferred`, `conf = 0.95`) في اليوم التالي ← **`RejectedByEntrenchment`**: رغم أنّ `0.95 > 0.88`، فإنّ `Inferred (10) < Observed (30)`! يبقى `c1` نشطًا (`Active`)، ويُحفظ `c3` في السجل التاريخي بحالة `Superseded` بواسطة `c1` من دون أي أحداث إبطال لاحقة.
-4. على خانة أحادية أخرى `cluster:eu.leader`, يصل `lead-a = "node-1"` (`Observed`) و`lead-b = "node-2"` (`Observed`) بالبداية نفسها `valid_from = 2026-12-05T10:00:00Z`. لغياب الترجيح في الرتبة أو التقدّم الزمني، يدخل كلاهما حالة **`Contested`** داخل `ConflictRecord` حتّى يختار `resolve_conflict` الفائز `lead-b` (أو يتجاوزها ادعاء `Authoritative`).
+1. `c1 = "v0.9.0"` (`Observed`، `conf = 0.70`) عند `09:00` ← **`Expanded`** (معلومة جديدة).
+2. `c2 = "v0.9.0"` (`Observed`، `conf = 0.60`) عند `10:00` ← **`Reinforced`** (تأكيد): تندمج الثقة إلى $1 - (1 - 0.70)(1 - 0.60) = 1 - 0.12 = 0.88$.
+3. `c3 = "v0.9.1-rc1"` (`Inferred`، `conf = 0.95`) في اليوم التالي ← **`RejectedByEntrenchment`** (مرفوض لضعف المصدر): رغم أن `0.95 > 0.88`، فإن `Inferred (10) < Observed (30)`! يبقى `c1` نشطًا (`Active`)، ويُحفظ `c3` في الأرشيف بحالة `Superseded` من غير إطلاق أي إشعار إبطال.
+4. على خانة أخرى `cluster:eu.leader`، يصل `lead-a = "node-1"` (`Observed`) و`lead-b = "node-2"` (`Observed`) بنفس البداية `valid_from = 2026-12-05T10:00:00Z`. لعدم وجود فرق في الرتبة أو التوقيت، يدخل كلاهما حالة **`Contested`** (تعارض مفتوح) داخل `ConflictRecord` حتى يحسم `resolve_conflict` الفائز `lead-b` (أو يتدخل مصدر `Authoritative` أعلى).
 
 </details>
 
 <details>
-<summary>اختبر فهمك بنفسك</summary>
+<summary>جرّب بنفسك</summary>
 
-يتصادم ادعاءان برتبة `Observed` داخل نزاع ثنائي مفتوح (`lead-a` و`lead-b`). بدل استدعاء `resolve_conflict`, يكتشف المشغّل أنّ `lead-a` جاء من عقدة مراقبة متعطّلة ويستدعي `retract_claim("lead-a")`. ماذا يحدث لـ `lead-b` ولسجل `ConflictRecord`؟
+يتصادم خبران برتبة `Observed` داخل تعارض ثنائي مفتوح (`lead-a` و`lead-b`). بدل استدعاء `resolve_conflict`, يكتشف المشغّل أن `lead-a` جاء من عقدة مراقبة متعطلة ويستدعي `retract_claim("lead-a")` (سحب الخبر). ماذا يحدث لـ `lead-b` ولسجل `ConflictRecord`؟
 
 <details>
-<summary>اكشف الإجابة والحدس الهندسي</summary>
+<summary>اكشف الإجابة والشرح</summary>
 
-يوسم `plan_retraction` الادعاء `lead-a` بحالة `Retracted` (مع `valid_until = Some(lead-a.valid_from)`)، ثم يرى أنّه لم يتبقّ سوى ادعاء متنازع واحد هو `lead-b`، فينقل سجل `ConflictRecord` تلقائيًا إلى `Resolved` مع `winning_claim_id = Some("lead-b")` ويعيد `lead-b` إلى حالة `Active`.
+يعلّم `plan_retraction` الخبر `lead-a` بحالة `Retracted` (مسحوب، مع `valid_until = Some(lead-a.valid_from)`), ثم يرى أنه لم يبقَ في التعارض سوى طرف واحد هو `lead-b`، فينقل سجل `ConflictRecord` تلقائيًا إلى `Resolved` (محسوم) مع `winning_claim_id = Some("lead-b")` ويعيد `lead-b` لحالة `Active`.
 
 </details>
 
@@ -260,15 +264,17 @@ stateDiagram-v2
 
 ---
 
-## 4. صيانة الحقيقة لدُويل (Doyle TMS) وتدفّق صندوق الصادر
+## 4. تتبع الاعتمادية (`Doyle TMS`) وجدول التنبيهات (`Transactional Outbox`)
 
-تحديث خانة اعتقاد دون تنبيه المخرجات المبنية عليها يترك فسادًا صامتًا في الخلفية. واتّباعًا لنموذج **<Term id="doyle-tms" lang="ar">نظام صيانة الحقيقة لجون دويل (Doyle TMS)</Term>** (1979)، تسجّل المهام والملفّات والذاكرة المخبّأة روابط [`Dependency`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-revision/src/claim.rs) تشير إلى الادعاءات المساندة (`depends_on`) أو التوابع السابقة (`depends_on_dependents`):
+تغيير حقيقة من غير تنبيه المخرجات المبنية عليها يترك أخطاء صامتة في الخلفية. واتباعًا لنموذج **<Term id="doyle-tms" lang="ar">تتبّع الاعتمادية لجون دويل (`Doyle TMS`)</Term>** (1979)، تسجّل المهام والملفات والذاكرة المخبّأة روابط [`Dependency`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-revision/src/claim.rs) تشير إلى الحقائق التي تعتمد عليها (`depends_on`) أو إلى مخرجات تسبقها (`depends_on_dependents`):
 
 $$
 \text{Stale}(d) \iff \exists c \in \text{Ancestors}(d) : \text{status}(c) \neq \text{Active}
 $$
 
-ومتى ما خرج أي ادعاء عن حالة `Active` (أو استُبعد متنافس من نزاع)، ينفّذ [`cascade_invalidations`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-revision/src/tms.rs) اجتيازًا بالعرض آمنًا من الدورات، ويُصدر سجلّات <Term id="invalidation-event" lang="ar">`InvalidationEvent`</Term> حتمية وجاهزة لنمط <Term id="transactional-outbox" lang="ar">Transactional Outbox</Term> (انظر [`tms.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-revision/src/tms.rs)) بمفتاح مشتق حتميًا من `(scope, dependent, claim, reason, at, superseded_by)`:
+(أي تصبح المهمة $d$ قديمة `Stale` إذا تغيّر أي أصل $c$ في سلسلتها عن حالة `Active`).
+
+ومتى ما خرج أي ادعاء عن حالة `Active`، تفحص الدالة [`cascade_invalidations`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-revision/src/tms.rs) السلسلة خطوة بخطوة بطريقة `BFS` (بحث بالعرض بدون دوران لا نهائي حتى لو تشابكت الروابط)، وتُنتج إشعارات <Term id="invalidation-event" lang="ar">`InvalidationEvent`</Term> جاهزة لنمط <Term id="transactional-outbox" lang="ar">`Transactional Outbox`</Term> (جدول تنبيهات يُحفظ داخل نفس معاملة القاعدة) بمعرّف ثابت مشتق من `(scope, dependent, claim, reason, at, superseded_by)`:
 
 ```mermaid
 flowchart LR
@@ -277,28 +283,28 @@ flowchart LR
 ```
 
 <details>
-<summary>مثال عملي مشروح (خطوة بخطوة)</summary>
+<summary>مثال عملي بالأرقام (خطوة بخطوة)</summary>
 
 1. يسجّل `PendingUpload(v0.9.0)` اعتمادًا مباشرًا: `depends_on: ["c1"]`.
 2. يسجّل `ReleaseNotes(v0.9.0)` اعتمادًا غير مباشر: `depends_on_dependents: ["PendingUpload(v0.9.0)"]`.
 3. حين يستبدل `c4 = "v0.10.0"` الادعاء `c1`:
-   - يُخرج `RevisionReceipt.invalidation_events` حدثين حتميين:
+   - يُخرج `RevisionReceipt.invalidation_events` إشعارين حتميين:
      - `[depth=0]` `PendingUpload(v0.9.0)` (`reason=superseded`, `superseded_by=Some("c4")`, `via=None`)
      - `[depth=1]` `ReleaseNotes(v0.9.0)` (`reason=superseded`, `superseded_by=Some("c4")`, `via=Some("PendingUpload(v0.9.0)")`)
-   - حتّى لو وُجدت دورة اعتمادية بين تابعين (`DepB <-> DepC`), تضمن مجموعة الزيارات في BFS التوقّف المنتهي والإصدار لمرة واحدة كحدّ أقصى لكل معرّف حدث.
-   - إعادة إرسال الشريحة نفسها إلى `InMemoryRevisionStore` أو `SqliteRevisionStore` (`INSERT OR IGNORE`) تُدرج `0` صفوف مكرّرة.
+   - حتى لو كانت هناك دورة اعتمادية متبادلة (`DepB <-> DepC`)، تضمن مجموعة الزيارات في `BFS` التوقف بأمان والإصدار مرة واحدة لكل معرّف إشعار.
+   - إعادة تمرير نفس البيانات إلى `InMemoryRevisionStore` أو `SqliteRevisionStore` (`INSERT OR IGNORE`: تجاهل التكرار) تُدرج `0` صفوف مكررة.
 
 </details>
 
 <details>
-<summary>اختبر فهمك بنفسك</summary>
+<summary>جرّب بنفسك</summary>
 
-لماذا يخزّن `bunyan-revision` أحداث `invalidation_events` كصفوف **Transactional Outbox** حتمية (`RevisionReceipt` + جدول SQLite `invalidation_events`) بدل إطلاق Webhooks أو حذف ملفّات التطبيق مباشرة داخل `RevisionEngine`؟
+لماذا يخزّن `bunyan-revision` إشعارات `invalidation_events` كصفوف **`Transactional Outbox`** داخل نفس معاملة القاعدة (`RevisionReceipt` + جدول `SQLite` `invalidation_events`) بدل إطلاق `Webhooks` (نداءات شبكية خارجية) أو حذف ملفات التطبيق مباشرة داخل `RevisionEngine`؟
 
 <details>
-<summary>اكشف الإجابة والحدس الهندسي</summary>
+<summary>اكشف الإجابة والشرح</summary>
 
-إطلاق نداءات شبكية خارجية داخل خطوة المراجعة يكسر نقاء النواة الخالية من I/O ويعيد خلق **مشكلة الكتابة المزدوجة (Dual-Write)**؛ فقد تنجح القاعدة ويتعطّل الاتصال أو العكس. أمّا حفظ `claims` و`conflicts` و`invalidation_events` داخل معاملة ACID واحدة فيضمن رؤية كل مستمع لاحق لأحداث غير مكرّرة حتّى بعد الانهيارات المفاجئة.
+إطلاق نداءات شبكية داخل المحرك يكسر نقاء النواة الخالية من الشبكة والملفات، ويخلق **مشكلة الكتابة المزدوجة (`Dual-Write`)**: فقد تنجح القاعدة ويتعطل الاتصال، أو ينجح الإرسال وتتراجع القاعدة. أمّا حفظ `claims` و`conflicts` و`invalidation_events` في معاملة **`ACID`** واحدة (معاملة تكتمل كلها أو تتراجع كلها) فيضمن عدم ضياع الإشعارات أو تكرارها حتى بعد الأعطال المفاجئة.
 
 </details>
 
@@ -306,15 +312,15 @@ flowchart LR
 
 ---
 
-## 5. محاكاة تنفيذية متكاملة لدورة حياة الإصدار
+## 5. محاكاة كاملة قابلة للتشغيل لدورة حياة الإصدار
 
-شغّل المحاكاة المضمّنة (`crates/bunyan-revision/examples/walkthrough.rs`) لتتبع تفاعل جميع الآليات معًا:
+شغّل المحاكاة المضمّنة (`crates/bunyan-revision/examples/walkthrough.rs`) لتشاهد تفاعل كل هذه الآليات معًا:
 
 ```bash
 cargo run -p bunyan-revision --example walkthrough
 ```
 
-المُخرَج الفعلي:
+المخرج الفعلي:
 
 ```text
 ========================================================================
@@ -351,50 +357,50 @@ Bi-Temporal Replay Summary:
 
 ---
 
-## 6. طبقة SQLite، خادم MCP، وإضافة الوكيل الاختيارية
+## 6. قاعدة SQLite، وخادم MCP، وإضافة الوكيل
 
-على نهج «بُنيان» (مجلّد واحد متكامل لكل ركن)، تسكن جميع محوّلات التخزين والبروتوكولات داخل `crates/bunyan-revision/` خلف <Term id="cargo-feature-flag" lang="ar">رايات ميزات Cargo</Term> متّصلة عبر <Term id="hexagonal-port" lang="ar">المنفذ السداسي `RevisionStore`</Term>:
+على نهج «بُنيان» (مجلد واحد متكامل لكل ركن)، تسكن كل محوّلات التخزين والبروتوكولات داخل `crates/bunyan-revision/` خلف <Term id="cargo-feature-flag" lang="ar">خيارات التفعيل في Cargo</Term> ومربوطة عبر <Term id="hexagonal-port" lang="ar">واجهة الفصل `RevisionStore`</Term>:
 
-| راية الميزة | المحتوى | التبعيّات الخارجية |
+| خيار التفعيل | المحتوى | الاعتماديات الخارجية |
 | --- | --- | --- |
-| `default = []` | النواة الخالصة + `InMemoryRevisionStore` | `serde` و`thiserror` فقط |
-| `sqlite` | `SqliteRevisionStore` (`src/sqlite.rs`): وضع WAL، المفاتيح الأجنبية، `schema_migrations`, وجدول Outbox `invalidation_events` | `rusqlite` (`bundled`), `serde_json` |
-| `mcp` | `sqlite` + خادم `bunyan-revision-mcp` عبر JSON-RPC 2.0 (`--db`, `--scope`, 6 أدوات) + إضافة الوكيل ([`plugin/`](https://github.com/aboudzein/bunyan/tree/main/crates/bunyan-revision/plugin)) | التبعيّات نفسها لـ `sqlite` |
+| `default = []` | النواة الخالصة + `InMemoryRevisionStore` (في الذاكرة) | `serde` (التسلسل) و`thiserror` (الأخطاء) فقط |
+| `sqlite` | `SqliteRevisionStore` (`src/sqlite.rs`): وضع `WAL` (كتابة سريعة وآمنة)، مفاتيح أجنبية `FKs`، `schema_migrations`, وجدول Outbox `invalidation_events` | `rusqlite` (`bundled`)، `serde_json` |
+| `mcp` | `sqlite` + خادم `bunyan-revision-mcp` عبر `stdio JSON-RPC 2.0` (`--db`، `--scope`، 6 أدوات) + إضافة الوكيل ([`plugin/`](https://github.com/aboudzein/bunyan/tree/main/crates/bunyan-revision/plugin)) | نفس اعتماديات `sqlite` |
 
-أدوات MCP المتاحة: `revision_assert_claim`, `revision_retract_claim`, `revision_register_dependency`, `revision_resolve_conflict`, `revision_query_beliefs`, و`revision_stale_dependents`.
+أدوات `MCP` المتاحة: `revision_assert_claim`، و`revision_retract_claim`، و`revision_register_dependency`، و`revision_resolve_conflict`، و`revision_query_beliefs`، و`revision_stale_dependents`.
 
 ---
 
-## 7. النظرية المؤسَّسة مقابل التنازلات الهندسية وحدود النموذج
+## 7. النظرية الثابتة مقابل الاختيارات الهندسية — ومتى ينكسر النموذج؟
 
-يفصل كل ركن في «بُنيان» بين البراهين الرسمية والاختيارات الهندسية العملية:
+يفصل كل ركن في «بُنيان» بين البراهين العلمية والاختيارات الهندسية وحدود النموذج:
 
-- **النظرية المؤسَّسة:** مراجعة المعتقدات وفق AGM (*ألتشورون وغاردنفورس وماكينسون 1985*)، والرسوخ المعرفي (*غاردنفورس وماكينسون 1988*)، والمراجعة غير المسبوقة بالأولوية (*هانسون 1999*)، ونظام صيانة الحقيقة المعتمد على التبرير (*دويل 1979*)، والجبر العلائقي ثنائي الزمن (*سنودغراس 1995/1999*).
-- **الاختيارات الهندسية:**
-  - خمس رتب منفصلة ومسمّاة للسلطة (`Inferred..Axiomatic`) بدل الأوزان العشرية المطلقة، لتسهيل التنبّؤ بالتحكيم في النزاعات.
-  - يفسّر الخيار `allow_equal_authority_succession` التقدّم الصريح للأمام في زمن الصلاحية على خانة مفتوحة كتعاقب طبيعي، بينما يُبقي التضارب المتزامن في حالة `Contested`.
+- **النظرية الثابتة:** قواعد `AGM` (1985)، ووزن المصدر (1988)، والمراجعة التي تفحص وزن المصدر أولًا (هانسون 1999)، وتتبع الاعتمادية `Doyle TMS` (1979)، والنموذج ثنائي الزمن لسنودغراس (1995/1999).
+- **اختيارات هندسية:**
+  - خمس رتب واضحة ومسمّاة للسلطة (`Inferred..Axiomatic`) بدل الأرقام العشرية المستمرة، لتسهيل التنبؤ بنتيجة التعارضات.
+  - الخيار `allow_equal_authority_succession` يتعامل مع التقدم الواضح للأمام في وقت الصلاحية على خانة مفتوحة كتعاقب طبيعي، بينما يُبقي التعارض المتزامن في حالة `Contested`.
 - **أين ينكسر النموذج (حدود الصدق):**
-  1. **غرف صدى Noisy-OR:** إعادة ترديد الشائعة نفسها عبر ثلاث قنوات ترفع القيمة في $1 - (1 - c_1)(1 - c_2)$؛ لأنّ الصيغة تفترض استقلال الأدلّة.
-  2. **تكاثر الأسماء المستعارة للخانات:** لا تتصادم الادعاءات إلّا على الثلاثي المتطابق `(scope, entity, attribute)`؛ لذا يجب توحيد التسمية قبل المحرّك.
-  3. **الاستلزام المنطقي العابر للخانات:** فحص التعارض في الزمن الخطّي يتمّ لكل خانة أحادية على حدة بدل تشغيل مفسّرات SAT/SMT عامة على قيود متعدّدة السمات.
+  1. **غرف صدى `Noisy-OR`:** إعادة ترديد نفس الإشاعة عبر ثلاث قنوات يضخّم النتيجة في $1 - (1 - c_1)(1 - c_2)$؛ لأن المعادلة تفترض استقلال الأدلة.
+  2. **تعدّد الأسماء لنفس المعلومة:** لا تتصادم الأخبار إلّا إذا تطابقت في `(scope, entity, attribute)`؛ لذا يجب توحيد التسمية قبل الدخول للمحرك.
+  3. **القيود المنطقية عبر أكثر من خانة:** فحص التناقض يعمل خطيًا داخل كل خانة أحادية منفردة، ولا يشغّل محلّلات منطق عامّة مثل `SAT/SMT` (محلّلات القيود المنطقية المعقدة) عبر سمات متعددة.
 
 ---
 
 ## اقرأ الشيفرة بالترتيب
 
-ابدأ من الملف 1 وتدرّج حتّى الملف 7:
+ابدأ من الملف 1 وتابع حتى الملف 7:
 
 | الترتيب | الوحدة | ما الذي تبحث عنه |
 | --- | --- | --- |
-| 1 | [`src/slot.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-revision/src/slot.rs) | `ScopeId`, `EntityKey`, `AttributeKey`, `Cardinality`, `SlotKey`, وتوقيت UTC `Timestamp` |
-| 2 | [`src/claim.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-revision/src/claim.rs) | بنية `Claim` ثنائية الزمن، رتب `Authority`, `ConflictRecord`, و`Dependency` |
-| 3 | [`src/revise.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-revision/src/revise.rs) | مراجعة AGM الخالصة، Noisy-OR، السحب، انتهاء الصلاحية، وحسم النزاع |
-| 4 | [`src/tms.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-revision/src/tms.rs) | تدفّق Doyle TMS الآمن من الدورات وأحداث `InvalidationEvent` |
-| 5 | [`src/query.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-revision/src/query.rs) | `active_beliefs`, `as_of_valid_time`, `as_of_bitemporal`, و`stale_dependents` |
-| 6 | [`src/store.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-revision/src/store.rs) | المنفذ السداسي `RevisionStore` والتنفيذ الذاكري `InMemoryRevisionStore` |
+| 1 | [`src/slot.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-revision/src/slot.rs) | `ScopeId`، `EntityKey`، `AttributeKey`، `Cardinality`، `SlotKey`، وتوقيت `UTC` `Timestamp` |
+| 2 | [`src/claim.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-revision/src/claim.rs) | بنية `Claim` ثنائية الزمن، رتب `Authority`، `ConflictRecord`، و`Dependency` |
+| 3 | [`src/revise.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-revision/src/revise.rs) | تحديث `AGM` الخالص، `Noisy-OR`، السحب، انتهاء الصلاحية، وحسم التعارض |
+| 4 | [`src/tms.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-revision/src/tms.rs) | تتبّع `Doyle TMS` الآمن من الحلقات وإشعارات `InvalidationEvent` |
+| 5 | [`src/query.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-revision/src/query.rs) | `active_beliefs`، `as_of_valid_time`، `as_of_bitemporal`، و`stale_dependents` |
+| 6 | [`src/store.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-revision/src/store.rs) | واجهة الفصل `RevisionStore` والتخزين في الذاكرة `InMemoryRevisionStore` |
 | 7 | [`src/engine.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-revision/src/engine.rs) | الواجهة الجامعة `RevisionEngine<S>` وإيصال `RevisionReceipt` |
-| — | [`src/sqlite.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-revision/src/sqlite.rs) | مخزن `SqliteRevisionStore` (WAL، المفاتيح الأجنبية، وجدول Outbox) |
-| — | [`src/bin/bunyan-revision-mcp.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-revision/src/bin/bunyan-revision-mcp.rs) | خادم stdio JSON-RPC 2.0 MCP (`6` أدوات) |
-| — | [`docs/CONCEPTS.md`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-revision/docs/CONCEPTS.md) | المراجع العلمية، النظرية مقابل الاختيارات الهندسية، وحدود النموذج |
+| — | [`src/sqlite.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-revision/src/sqlite.rs) | مخزن `SqliteRevisionStore` (وضع `WAL`، المفاتيح الأجنبية، وجدول `Outbox`) |
+| — | [`src/bin/bunyan-revision-mcp.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-revision/src/bin/bunyan-revision-mcp.rs) | خادم `stdio JSON-RPC 2.0 MCP` (`6` أدوات) |
+| — | [`docs/CONCEPTS.md`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-revision/docs/CONCEPTS.md) | المراجع العلمية، التقديرات الهندسية، وحدود النموذج |
 | — | [`docs/ADR-0001`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-revision/docs/ADR-0001-revision-architecture.md) | وثيقة القرار المعماري والمفاضلات |
-| — | [`tests/invariants.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-revision/tests/invariants.rs) | اختبارات الثوابت الرياضية والأمثلة الموثّقة في هذه الصفحة |
+| — | [`tests/invariants.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-revision/tests/invariants.rs) | اختبارات الثوابت الرياضية والأمثلة الرقمية المذكورة هنا |

@@ -1,0 +1,27 @@
+en:
+  title: "Typed Tier 1 Signal Classifier"
+  short_intuition: "A small System-1 classifier emitting three typed numbers (category odds, urgency score, action probability) only for ambiguous signals."
+  real_life_example: "On an unknown `\"Overdue invoice warning\"` email, `SignalClassifier` emits `Choice = (0, 0, 0.10, 0.55, 0.35)`, `Score u = 0.75` (`tau = 1800 s`), and `action_needed_prob = 0.90`."
+  full_explanation: |
+    Instead of asking a slow reasoning LLM to read every ambiguous email or group message, `bunyan-wake` defines a `SignalClassifier` hexagonal port compatible with tiny constrained models (such as TypeSafe Jev or a fast local classifier).
+
+    The classifier outputs three strictly typed fields rather than free-form prose: a 5-class probability vector **`Choice`** (`Noise`, `Fyi`, `Coordination`, `ActionRequired`, `Critical`), an **`urgency_score`** `u in [0, 1]` mapped smoothly via `tau(u) = 14400 * 2^(-4u)` (`4h` down to `15m`), and **`action_needed_prob`** `p_cls` (`Noul`).
+
+    `bunyan-wake` ships with a deterministic zero-I/O `DeterministicStubClassifier` for tests and offline builds (`default = []`), letting production hosts plug in any real local or constrained model behind the port.
+
+ar:
+  title: "مصنّف المرحلة الأولى المقيّد (SignalClassifier)"
+  short_intuition: "مصنّف خفيف وسريع يعمل فقط مع الرسائل الغامضة ويُخرج ثلاثة أرقام واضحة (التصنيف، الاستعجال، احتمال الحاجة لفعل) بدل كلام حر."
+  real_life_example: "عند وصول رسالة من مرسل مجهول بعنوان `\"Overdue invoice warning\"` (تحذير فاتورة متأخرة)، يعيد المصنّف التوزيع `(0, 0, 0.10, 0.55, 0.35)` مع درجة استعجال `u = 0.75` (`tau = 1800s` أي 30 دقيقة) واحتمال فعل `0.90`."
+  full_explanation: |
+    بدل تشغيل وكيل تفكير كامل ومكلّف لقراءة كل رسالة مجهولة، يحدّد `bunyan-wake` واجهة `SignalClassifier` (مصنّف الإشارات) لاستخدام مصنّف خفيف أو نموذج محلي سريع عند الضرورة فقط.
+
+    لا يكتب هذا المصنّف نصًا إنشائيًا، بل يلتزم بثلاثة مخرجات مضبوطة: متجه احتمالات **`Choice`** عبر 5 فئات (`Noise` ضوضاء، `Fyi` للعلم، `Coordination` تنسيق، `ActionRequired` يحتاج فعلًا، `Critical` حرج)، ودرجة استعجال **`urgency_score`** بين `0` و`1` تتحوّل إلى زمن تناقص `tau(u)` من 4 ساعات إلى 15 دقيقة، واحتمال **`action_needed_prob`** بأن الرسالة تتطلّب تدخلًا فعليًا.
+
+    تتوفّر داخل الحزمة نسخة حتمية جاهزة للاختبار بدون شبكة (`DeterministicStubClassifier`)، مع حرية تبديلها بأي مصنّف فعلي في بيئة الإنتاج.
+
+related:
+  - salience-cascade
+  - value-of-computation
+modules:
+  - wake

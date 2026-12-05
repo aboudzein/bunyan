@@ -10,15 +10,15 @@ en:
     Inside `bunyan-revision`, every slot also locks its cardinality (`Functional` or `SetValued`) the first time a claim arrives. Mixing those two shapes on the same `(scope, entity, attribute)` coordinate fails fast with `RevisionError::CardinalityMismatch`.
 
 ar:
-  title: "خانة الادعاء المعيارية (Canonical Claim Slot)"
-  short_intuition: "العنوان الموحّد الذي تلتقي عنده التصريحات المتنافسة حول الحقيقة نفسها ليتمّ فحصها والمقارنة بينها."
-  real_life_example: "عندما يتّفق الفريق على تسجيل رقم الإصدار تحت الخانة `(\"App Release\", \"latest_version\")` فقط، لا يضيع التحديث بين ملاحظات متفرّقة بأسماء مختلفة."
+  title: "عنوان المعلومة الموحّد (Canonical Claim Slot)"
+  short_intuition: "العنوان الواحد الثابت الذي تجتمع فيه كل التصريحات حول الحقيقة نفسها حتى يكتشف النظام التعارض بينها."
+  real_life_example: "اتفاق الفريق على كتابة رقم الإصدار داخل الخانة `(\"App Release\", \"latest_version\")` فقط يضمن أن أي تحديث جديد يقابل القديم وجهًا لوجه بدل الضياع تحت أسماء متفرقة."
   full_explanation: |
-    قبل أن يكتشف أي نظام وجود تعارض بين معلومتين، لا بدّ أن تجيب المعلومتان عن السؤال نفسه بالضبط. توفّر خانة الادعاء المعيارية (`SlotKey`) هذا العنوان الدقيق من خلال أربعة عناصر: نطاق العمل (`ScopeId`)، والكيان (`EntityKey`)، والسمة (`AttributeKey`)، وقاعدة التعدّد (`Cardinality`).
+    لكي يكتشف أي محرك وجود تناقض بين خبرين، لا بد أن يجيبا عن السؤال نفسه بالضبط. توفّر خانة الادعاء الموحّدة (`SlotKey`) هذا العنوان من أربعة أجزاء: نطاق العمل `ScopeId` (المساحة أو المشروع)، والشيء `EntityKey`، والخاصية `AttributeKey`، وقاعدة التعدّد `Cardinality` (قيمة واحدة أم قائمة قيم).
 
-    تخيّلها كسطر معنون بوضوح في دفتر سجلّات مشترك. إذا كتبت خدمةٌ ما إلى `("repo:bunyan", "latest_release")` وكتبت أخرى إلى `("bunyan", "version")`, فلن يلتقي التحديثان أبدًا ولا ينكشف التناقض؛ لأن توحيد التسمية يجب أن يسبق بوابة الخانة.
+    تخيّلها كسطر معنون في دفتر حسابات مشترك. لو كتبت خدمة في `("repo:bunyan", "latest_release")` وكتبت خدمة ثانية في `("bunyan", "version")`، فلن تلتقي القيمتان ولن يظهر التضارب، لأن توحيد التسمية يجب أن يتم قبل دخول المحرك.
 
-    تثبت بنية الخانة في `bunyan-revision` نوعها (`Functional` أو `SetValued`) منذ اللحظة الأولى. وأيّ محاولة لخلط النوعين على الإحداثي نفسه ترفض فورًا عبر `RevisionError::CardinalityMismatch`.
+    في `bunyan-revision`، يثبت نوع الخانة (`Functional` أي قيمة واحدة فقط، أو `SetValued` أي عدة قيم) مع أول معلومة تصل، وأي محاولة لخلط النوعين على العنوان نفسه تُرفض فورًا بخطأ `CardinalityMismatch` (تعارض نوع الخانة).
 
 related:
   - functional-slot

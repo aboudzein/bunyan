@@ -1,0 +1,417 @@
+---
+title: "bunyan-wake: شلال التصفية، وقيمة الحساب VoC، والمعايرة التلقائية"
+crateName: "bunyan-wake"
+description: "شرح مبسّط لحزمة bunyan-wake: التصفية ثلاثية المراحل، حساب جدوى الاستيقاظ VoC، التجميع العصبي LIF، المعايرة بعد NO_REPLY، وعقود التشغيل المحفوظة."
+date: 2026-12-05
+status: "live"
+repoPath: "crates/bunyan-wake"
+lang: "ar"
+---
+
+import Term from '../../components/Term.astro';
+
+`bunyan-wake` هي الركن الرابع في «بُنيان». فبينما تنسّق [`bunyan-mnemonic`](../../mnemonic/) التذكّر البشري وتدير [`bunyan-revision`](../revision/) تغيّر الحقائق، تدير `bunyan-wake` **انتباه الوكيل الذكي**: هل يستيقظ الآن أصلًا؟ متى يستيقظ؟ وما الرسائل التي نجمعها له في دفعة واحدة حتى لا يدفع ثمن الوحدات النصية (`tokens`) وتكلفة المقاطعة بلا داعٍ؟
+
+كل ما داخل [`crates/bunyan-wake`](https://github.com/aboudzein/bunyan/tree/main/crates/bunyan-wake) يبدأ كنواة Rust نقية بدون ملفات أو شبكة (`default = []`: البناء الافتراضي الخالص)، مع <Term id="cargo-feature-flag" lang="ar">خيارات التفعيل الاختيارية</Term> لإضافة قاعدة بيانات `SQLite` (ملف محلي واحد) عبر `sqlite` وخادم `MCP` (بروتوكول ربط الأدوات بالوكلاء عبر `stdio`) عبر `mcp`.
+
+---
+
+## قبل النظرية: مثال من الواقع (المدخل ← ماذا يحدث ← المخرج)
+
+تخيّل مساعدًا يعمل طوال اليوم ويراقب رسائل المحادثات وفحوص المؤقتات الدورية (`cron`) وتنبيهات الأعطال لغرفة عمل تحوي `40,000` وحدة نصية نشطة.
+
+<div class="example-box">
+
+**الوضع قبل التشغيل:**
+
+- <Term id="interrupt-cost" lang="ar">تكلفة الإيقاظ (`WakeCost`)</Term> العادية نهارًا هي `2.7111`؛ أمّا في **ساعات الهدوء الليلي (`02:30` فجرًا)** فتضاف رسوم راحة `12.0` لتصبح التكلفة `14.60`.
+- تصل إشارات متفرقة من مؤقتات متكررة، وزملاء عمل، وإيميلات مجهولة، ورسائل سريعة متقطعة.
+
+**المدخل:** ثلاث إشارات نموذجية تصل خلال اليوم:
+
+1. **الساعة `02:30` فجرًا:** رسالة مباشرة عادية من شخص مهم `VIP` بدون موعد نهائي قريب (`V = 19.2`, `p = 0.85`).
+2. **الساعة `02:30` فجرًا:** تنبيه عطل حرج `SystemAlert` (`V = 30.0`, `p = 0.95`, `tau = 600 s`: كل دقيقة تأخير مكلفة).
+3. **الساعة `12:00` ظهرًا:** أربع رسائل متقطعة من زميل بينها 30 ثانية (`"أهلًا"`، `"فكرة سريعة"`، `"بخصوص الطابور"`، `"ممكن نشوفه؟"`).
+
+**ماذا يحدث (3 خطوات واضحة):**
+
+1. **<Term id="salience-cascade" lang="ar">شلال التصفية ثلاثي المراحل</Term> و<Term id="value-of-computation" lang="ar">قيمة الحساب (`VoC`)</Term>:** تسقط المرحلة صفر فحوص المؤقت الثابتة والنشرات الجماعية في `< 1 ms` (أقل من ميلي ثانية). لرسالة الـ `02:30` فجرًا العادية، خسارة التأخير المتوقعة (`4.63`) مطروحًا منها تكلفة الليل (`14.60`) تعطي `NetValue = -9.97` $\implies$ قرار `DeferUntil(07:00)` (تأجيل للسابعة صباحًا). أمّا تنبيه العطل `SystemAlert` فخسارة تأخيره `18.96` تعطي `NetValue = +3.42` $\implies$ قرار `WakeNow` (استيقظ فورًا).
+2. **<Term id="leaky-integrate-and-fire" lang="ar">التجميع العصبي المتسرب (`LIF`)</Term>:** أول ثلاث رسائل نهارًا ترفع الرصيد `U` تدريجيًا (`0.78 -> 1.55 -> 2.30 < 2.71`) من دون إيقاظ؛ والرسالة الرابعة تعبر العتبة (`3.04 >= 2.71`) فتصدر <Term id="durable-lease" lang="ar">عقد تشغيل محفوظًا واحدًا (`WakeLease`)</Term> يجمع الرسائل الأربع معًا.
+3. **<Term id="no-reply-calibration" lang="ar">المعايرة التلقائية بعد `NO_REPLY`</Term> واستعادة الأعطال:** كلّما استيقظ الوكيل وردّ بـ `AckNoReply` (`NO_REPLY`: استيقاظ بلا حاجة لفعل) ترتفع عتبته (`+0.25`)، وإذا فات أمر عاجل تعود بسرعة أكبر 5 مرات (`-1.25`)، وأي عقد تنتهي مهلته يرجع للتشغيل بأمان بنفس `IdempotencyKey` (مفتاح منع التكرار).
+
+**المخرج الدقيق:**
+
+- رسائل `02:30` فجرًا غير الطارئة تنام بهدوء حتى `07:00`، بينما الأعطال الحرجة تكسر الهدوء فورًا.
+- أربع رسائل دردشة متقطعة تكلّف **استيقاظًا واحدًا بدل أربعة**.
+- تعطل عامل التشغيل لا يضيّع التنبيه ولا يكرر الردّ (<Term id="at-least-once-delivery" lang="ar">تسليم مضمون مع منع التكرار</Term>).
+
+</div>
+
+---
+
+## 1. شلال التصفية ثلاثي المراحل والمصنّف المقيّد
+
+الدماغ البشري لا يشغّل التفكير الواعي العميق لكل حركة بسيطة. واستلهامًا من نموذج **شبكة الأهمية (`Salience Network`)** لمينون وأودين (2010)، يقسّم `bunyan-wake` الفرز إلى <Term id="salience-cascade" lang="ar">ثلاث مراحل متدرّجة</Term>:
+
+- **المرحلة صفر (`Tier 0`: أقل من `1 ms`، بدون أي نموذج ذكي):** قواعد حتمية سريعة على [`KnownContext`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-wake/src/signal.rs) (البيانات الجاهزة عن المصدر). فحوص المؤقت الثابتة (`ScheduledTimer`) والنشرات البريدية الجماعية (`List-Unsubscribe`) تسقط فورًا؛ أمّا `SystemAlert` (تنبيه نظام)، و<Term id="invalidation-event" lang="ar">`RevisionInvalidation`</Term> (سقوط صلاحية معلومة)، ورسائل المهمّين `VIP`، والإشارات الصريحة `@mentions` فتحسب أهميتها مباشرة.
+- **المرحلة الأولى (`Tier 1`: مصنّف اختياري [`SignalClassifier`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-wake/src/cascade.rs)):** يُستدعى **فقط** للرسائل الغامضة (مثل بريد من مرسل جديد غير `VIP`). يخرج المصنّف <Term id="signal-classifier" lang="ar">ثلاثة أرقام مضبوطة النوع</Term> بدل الكلام الحر:
+  1. `choice`: متجه احتمالات $(q_0, q_1, q_2, q_3, q_4)$ عبر 5 فئات: `Noise` (ضوضاء)، `Fyi` (للعلم)، `Coordination` (تنسيق)، `ActionRequired` (يحتاج فعلًا)، و`Critical` (حرج).
+  2. `urgency_score` $u \in [0, 1]$ تتحوّل بسلاسة إلى زمن التناقص:
+     $$\tau(u) = \tau_{\max} \cdot \left(\frac{\tau_{\min}}{\tau_{\max}}\right)^u = 14400 \cdot 2^{-4u}$$
+  3. `action_needed_prob` $p_{\text{cls}} \in (0, 1)$ (احتمال الحاجة لتدخّل فعلي).
+- **المرحلة الثانية (`Tier 2`):** الإشارات التي تجتاز حساب جدوى الاستيقاظ (`VoC`) تصدر عقد تشغيل محفوظًا `WakeLease`.
+
+كما تتضاعف الأهمية عند الاقتراب من موعد نهائي (`valid_until` داخل أفق $H = 7200\text{ s}$ أي ساعتين):
+
+$$
+m_{\text{dl}} = 1 + b_{\max} \cdot \left(1 - \operatorname{clamp}\!\left(\frac{t_{\text{dl}} - t_{\text{now}}}{H},\, 0,\, 1\right)\right), \qquad V = m_{\text{dl}} \sum_{k=0}^{4} q_k w_k
+$$
+
+```mermaid
+flowchart TD
+  S["Incoming Signal + KnownContext"] --> T0{"Tier 0 Deterministic Rules<br/>(< 1 ms, zero models)"}
+  T0 -->|"Unchanged timer / bulk header"| DROP["Drop (noise suppressed)"]
+  T0 -->|"VIP, SystemAlert, DM, Invalidation"| VOC["Tier 2 VoC + LIF Gate"]
+  T0 -->|"Ambiguous Email / Group Chatter"| T1["Tier 1 SignalClassifier<br/>(TypeSafe Jev / local model:<br/>Choice + Score + Noul)"]
+  T1 --> VOC
+  VOC -->|"NetValue >= 0"| LEASE["Mint Durable WakeLease"]
+  VOC -->|"Quiet hours"| DEFER["DeferUntil 07:00"]
+  VOC -->|"Fragment burst"| BUCKET["Coalesce in LIF Bucket"]
+```
+
+<details>
+<summary>مثال عملي بالأرقام (خطوة بخطوة)</summary>
+
+قارن بين إشارتين عند الساعة **10:15 صباحًا** بالأوزان الافتراضية $w = (0,\, 1.5,\, 5.0,\, 12.0,\, 30.0)$ وأفق الموعد النهائي $H = 7200\text{ s}$ ($b_{\max} = 1.0$):
+
+1. **رسالة مباشرة من VIP قبل عرض توضيحي بـ 60 دقيقة (`valid_until = 11:15 AM`):**
+   - تعطي المرحلة صفر `q = (0, 0, 0, 0.60, 0.40)`، و$p_{\text{cls}} = 0.85$، و$\tau = 1800\text{ s}$.
+   - الأهمية الأساسية: $V_{\text{base}} = 0.60(12.0) + 0.40(30.0) = 7.2 + 12.0 = \mathbf{19.2}$.
+   - تبقى `3600 s` $\implies$ معامل الموعد النهائي $m_{\text{dl}} = 1 + 1.0 \cdot (1 - 3600/7200) = \mathbf{1.50}$.
+   - الأهمية الإجمالية: $V = 19.2 \times 1.50 = \mathbf{28.8}$.
+2. **رسالة فواتير عاجلة من مرسل مجهول (`"Overdue invoice warning: payment required..."`):**
+   - لا توجد علامة VIP ولا ترويسة إلغاء اشتراك $\implies$ تذهب إلى المصنّف الحتمي في المرحلة الأولى `DeterministicStubClassifier`.
+   - يعيد المصنّف `Choice = (0, 0, 0.10, 0.55, 0.35)`، `Score u = 0.75`، `Noul p_cls = 0.90`.
+   - الأهمية: $V = 0.10(5.0) + 0.55(12.0) + 0.35(30.0) = 0.5 + 6.6 + 10.5 = \mathbf{17.6}$.
+   - زمن التناقص: $\tau(0.75) = 14400 \cdot 2^{-4(0.75)} = 14400 / 8 = \mathbf{1800\text{ s}}$.
+
+*(كلا الرقمين مُتحقَّق في [`tests/invariants.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-wake/tests/invariants.rs).)*
+
+</details>
+
+<details>
+<summary>جرّب بنفسك</summary>
+
+رسالة تحتوي على ترويسة `has_list_unsubscribe = true` (نشرة بريدية جماعية) وفي نفس الوقت المرسل مسجّل كـ `is_vip_sender = true` (شخص مهم). هل تسقطها المرحلة صفر تلقائيًا كرسالة مزعجة؟
+
+<details>
+<summary>اكشف الإجابة والشرح</summary>
+
+**لا.** المرحلة صفر لا تسقط الرسائل الجماعية إلّا عندما يكون `!is_vip_sender && !explicit_mention` (ليس شخصًا مهمًا ولا يحتوي على إشارة صريحة). هذا يحمي رسائل الأشخاص المهمين لو وصلت عبر خادم قوائم أو دعوة تقويم.
+
+</details>
+
+</details>
+
+---
+
+## 2. قيمة الحساب (`VoC`) وثمن التأخير وتكلفة الإيقاظ
+
+استنادًا إلى أبحاث العقلانية المحدودة (**راسل وويفالد 1989** و**هورفيتس 1987**)، يصبح إيقاظ الوكيل قرارًا اقتصاديًا عبر <Term id="value-of-computation" lang="ar">قيمة الحساب (`Value of Computation / VoC`)</Term>: نقارن **الخسارة التي نمنعها لو استيقظ الآن (`DelayLoss`)** مع **<Term id="interrupt-cost" lang="ar">تكلفة الإيقاظ (`WakeCost`)</Term>**:
+
+$$
+\text{DelayLoss}(V, \Delta t, \tau) = V \left(1 - e^{-\Delta t / \tau}\right)
+$$
+
+$$
+\text{WakeCost} = c_{\text{base}} + w_{\text{bloat}} \cdot \frac{\text{room\_tokens}}{100{,}000} + w_{\text{cong}} \left(\frac{\text{wakes\_this\_hour}}{\text{cap}}\right)^2 + c_{\text{quiet}} - c_{\text{warm}}
+$$
+
+$$
+\text{NetValue} = p_{\text{eff}} \cdot \text{DelayLoss}(V, \Delta t, \tau) - \text{WakeCost}
+$$
+
+لاحظ ميزتين مهمتين هنا:
+
+- **كبح عواصف الاستيقاظ بالتربيع:** إذا استيقظ الوكيل عدة مرات خلال الساعة، يرتفع $(n / \text{cap})^2$ بسرعة فائقة فيحتاج الاستيقاظ الخامس إلى أهمية أعلى بكثير من الأول.
+- **حماية النوم مع السماح للطوارئ:** في ساعات الهدوء الليلي، تُضاف رسوم $c_{\text{quiet}} = 12.0$ لتأجيل الرسائل العادية للصباح—بينما تنبيه العطل الحرج `SystemAlert` ($V = 30.0, \tau = 600\text{ s}$) يخترقها فورًا.
+
+<details>
+<summary>مثال عملي بالأرقام (خطوة بخطوة)</summary>
+
+بالمعاملات الافتراضية ($c_{\text{base}} = 2.0$، $w_{\text{bloat}} = 1.5$، $w_{\text{cong}} = 4.0$، $\text{cap} = 6$، $c_{\text{quiet}} = 12.0$، $\Delta t = 600\text{ s}$):
+
+1. **رسالة VIP الساعة `10:15` صباحًا (`room_tokens = 40_000`، `wakes_this_hour = 1`، نهارًا):**
+   - $\text{DelayLoss}(28.8,\, 600,\, 1800) = 28.8\,(1 - e^{-1/3}) \approx \mathbf{8.1639}$.
+   - $\text{WakeCost} = 2.0 + 1.5(0.4) + 4.0(1/6)^2 = 2.0 + 0.60 + 0.1111 \approx \mathbf{2.7111}$.
+   - $\text{NetValue} = 0.85 \times 8.1639 - 2.7111 = 6.9393 - 2.7111 = \mathbf{+4.2282} \implies$ **`WakeNow`**.
+2. **نفس رسالة الـ VIP الساعة `02:30` فجرًا بدون موعد نهائي (`V = 19.2`, `wakes = 0`, `is_quiet_hours = true` حتى `07:00`):**
+   - $\text{WakeCost} = 2.0 + 0.60 + 0 + 12.0 = \mathbf{14.60}$.
+   - $\text{NetValue} = 0.85 \times 19.2(1 - e^{-1/3}) - 14.60 = 4.6262 - 14.60 = \mathbf{-9.9738} \implies$ **`DeferUntil(07:00)`**.
+3. **عطل حرج `SystemAlert` الساعة `02:30` فجرًا (`V = 30.0`, `p = 0.95`, `tau = 600 s`) بنفس تكلفة الليل (`14.60`):**
+   - $\text{DelayLoss}(30.0,\, 600,\, 600) = 30.0(1 - e^{-1}) \approx 18.9636$.
+   - $\text{NetValue} = 0.95 \times 18.9636 - 14.60 = 18.0154 - 14.60 = \mathbf{+3.4154} \implies$ **`WakeNow`**.
+
+*(الحالات الثلاث مُتحقَّق منها في [`tests/invariants.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-wake/tests/invariants.rs).)*
+
+</details>
+
+<details>
+<summary>جرّب بنفسك</summary>
+
+افترض أن غرفة الساعة `02:30` فجرًا تملك ذاكرة مؤقتة دافئة (`warm_cache = true`، خصم `0.5`) و`wakes_this_hour = 0`. هل رسالة مباشرة عادية من زميل (`V = 5.0, p = 0.55, tau = 1800 s`) تكسر ساعات الهدوء؟
+
+<details>
+<summary>اكشف الإجابة والشرح</summary>
+
+**لا.** حتى بعد خصم الذاكرة الدافئة (`0.50`)، تظل تكلفة الإيقاظ $\text{WakeCost} = 14.60 - 0.50 = 14.10$، بينما الفائدة المتوقعة من الرسالة هي $0.55 \times 5.0(1 - e^{-1/3}) \approx 0.7795$ فقط. إذن تنضم إلى سلّة ملخص الساعة `07:00` صباحًا بصافي قيمة $\approx -13.32$.
+
+</details>
+
+</details>
+
+---
+
+## 3. التجميع العصبي المتسرب (`Leaky Integrate-and-Fire / LIF`)
+
+نادرًا ما يكتب الناس فكرتهم كلها في رسالة واحدة؛ غالبًا يرسلون `"أهلًا"` ثم `"فكرة سريعة"` ثم `"بخصوص الطابور"` ثم `"ممكن نشوفه؟"` خلال دقيقة ونصف. بناءً على نموذج الخلية العصبية **<Term id="leaky-integrate-and-fire" lang="ar">Leaky Integrate-and-Fire (`LIF`)</Term>** (لابيك 1907) ونظرية التحكم الحَدَثي، يجمع كل مسار `(ScopeId, TargetId)` الفوائد الواردة في رصيد متناقص $U(t)$:
+
+$$
+U(t_i) = U(t_{i-1}) \cdot \exp\!\left(-\frac{t_i - t_{i-1}}{\tau_{\text{leak}}}\right) + p_{\text{eff},i} \cdot \text{DelayLoss}_i
+$$
+
+عندما يصل الرصيد إلى $U(t_i) \ge \text{WakeCost} + \theta_{\text{eff}}$، تفرغ السلة **مرة واحدة**، وتصدر عقد `WakeLease` واحدًا لكل الرسائل المجمّعة، فتُدفع تكلفة الإيقاظ مرة واحدة بدل $N$ مرات. وفي المقابل، يضمن سقف انتظار **`900 s` (`15 دقيقة`)** خروج الرسائل المتقطعة القليلة ما لم تتلاشَ تحت الحدّ الأدنى `min_coalesce_value`.
+
+```mermaid
+flowchart LR
+  IN["Fragment i arrives<br/>benefit = p * DelayLoss"] --> DECAY["Leak previous U:<br/>U * exp(-dt / tau_leak)"]
+  DECAY --> ADD["Integrate: U_new = U_decayed + benefit"]
+  ADD --> CHECK{"U_new >= WakeCost + theta_eff?"}
+  CHECK -->|"No, wait < 900s"| BUF["Return Coalesce(n, U_new)"]
+  CHECK -->|"Yes (threshold crossed)"| FIRE["Emit 1 WakeLease for all n signals"]
+  BUF -.->|"poll_due(now >= max_wait_at)"| FLOOR{"Decayed U >= min_coalesce?"}
+  FLOOR -->|"Yes"| FIRE
+  FLOOR -->|"No (solitary noise leaked out)"| SILENT["Expire quietly"]
+```
+
+<details>
+<summary>مثال عملي بالأرقام (خطوة بخطوة)</summary>
+
+أربع رسائل من زميل عادي تصل عند **12:00 ظهرًا** بفارق **30 ثانية** ($\tau_{\text{leak}} = 1800\text{ s}$، العتبة نهارًا $= 2.7111$). كل رسالة تضيف $b = 0.55 \times 5.0(1 - e^{-600/1800}) \approx \mathbf{0.7795}$، ومعامل التسريب خلال 30 ثانية هو $e^{-30/1800} \approx 0.98347$:
+
+1. **12:00:00 (`msg-1`):** $U_1 = 0.7795 < 2.7111 \implies$ **`Coalesce`** (تجميع `n = 1`).
+2. **12:00:30 (`msg-2`):** $U_2 = 0.7795(0.98347) + 0.7795 = \mathbf{1.5462} < 2.7111 \implies$ **`Coalesce`** (`n = 2`).
+3. **12:01:00 (`msg-3`):** $U_3 = 1.5462(0.98347) + 0.7795 = \mathbf{2.3002} < 2.7111 \implies$ **`Coalesce`** (`n = 3`).
+4. **12:01:30 (`msg-4`):** $U_4 = 2.3002(0.98347) + 0.7795 = \mathbf{3.0417} \ge 2.7111 \implies$ **`WakeNow`** (`net_value = +0.3306`) ويصدر **عقد تشغيل واحدًا يشمل الرسائل الأربع**.
+
+*(التسلسل الدقيق مُتحقَّق في [`tests/invariants.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-wake/tests/invariants.rs).)*
+
+</details>
+
+<details>
+<summary>جرّب بنفسك</summary>
+
+ماذا لو وصلت رسالتان فقط (`msg-1` و`msg-2`) ثم توقف المرسل عن الكتابة تمامًا لمدة 15 دقيقة؟ هل تبقى الرسالتان عالقتين للأبد؟
+
+<details>
+<summary>اكشف الإجابة والشرح</summary>
+
+**لا.** عند الساعة `12:15:00` (`max_wait_at = opened_at + 900 s`)، تفحص دالة `poll_due` الرصيد المتبقي بعد التسريب: $U_2 \cdot e^{-870/1800} = 1.5462 \times 0.6167 \approx 0.9536 \ge 0.50$، فتُخرج عقد تشغيل موحدًا للرسالتين. أمّا نبضة ضعيفة وحيدة فتهبط تحت `0.50` خلال 15 دقيقة وتسقط بهدوء دون إزعاج الوكيل.
+
+</details>
+
+</details>
+
+---
+
+## 4. المعايرة التلقائية بعد `NO_REPLY` وخسارة الطوارئ غير المتماثلة
+
+العتبات الثابتة تفشل بسرعة: مؤقت مزعج يوقظ الوكيل كل ساعة ويرجع الوكيل برد `NO_REPLY` (لا حاجة لفعل)، بينما قناة نادرة أخرى تكون مهمة في كل مرة. يعالج `bunyan-wake` كل `(ScopeId, SourceKey)` بنموذج **Beta-Bernoulli** ويطبّق <Term id="no-reply-calibration" lang="ar">المعايرة التلقائية غير المتماثلة</Term> ($\lambda_{\text{FN}} = 5.0 \gg \lambda_{\text{FP}} = 1.0$, $\eta = 0.25$):
+
+$$
+p = \frac{\alpha_0 + \text{acted}}{\alpha_0 + \beta_0 + \text{acted} + \text{no\_reply}} \in (0, 1)
+$$
+
+$$
+\theta \leftarrow \begin{cases}
+\theta + \eta\,\lambda_{\text{FP}} = \theta + 0.25 & \text{on } \texttt{AckNoReply} \\
+\theta - \eta\,\lambda_{\text{FN}} = \theta - 1.25 & \text{on } \texttt{AckMissedUrgency}
+\end{cases}
+$$
+
+ولضمان ألّا تؤدي إنذارات كاذبة قديمة إلى تجاهل أزمة حقيقية، يُفعّل أي تنبيه قيمته $V \ge V_{\text{floor}} = 15.0$ **حدّ الأمان الدنيا (`minimum-stakes safety floor`)**:
+
+$$
+p_{\text{eff}} = \max(p,\, 0.50), \qquad \theta_{\text{eff}} = \min(\theta,\, 0) \qquad \forall\, V \ge 15.0
+$$
+
+```mermaid
+flowchart LR
+  LEASE["WakeLease Completed"] --> OUT{"WakeOutcome"}
+  OUT -->|"AckActed"| ACT["acted += 1 (p increases)"]
+  OUT -->|"AckNoReply"| FP["no_reply += 1<br/>theta += 0.25"]
+  OUT -->|"AckMissedUrgency"| FN["missed_urgency += 1<br/>theta -= 1.25 (5x faster!)"]
+  ACT --> FLOOR["Apply Safety Floor<br/>if V >= 15.0"]
+  FP --> FLOOR
+  FN --> FLOOR
+  FLOOR --> VOC["Next Signal VoC Evaluation"]
+```
+
+<details>
+<summary>مثال عملي بالأرقام (خطوة بخطوة)</summary>
+
+تتبّع مصدر مؤقت مزعج `"timer:inbox-poller"` يبدأ من $\text{Beta}(2, 2)$ ($\theta = 0.00$، $p = \frac{2}{4} = \mathbf{0.50}$):
+
+1. **بعد `AckNoReply` واحد (`NO_REPLY`):** $p = \frac{2}{2 + 2 + 0 + 1} = \mathbf{0.40}$، $\theta = \mathbf{+0.25}$. هذا وحده يوقفه عن الإيقاظ الفوري نهارًا ($0.40 \times 5.8390 = 2.3356 < 2.7111 + 0.25$).
+2. **بعد 6 مرات `AckNoReply`:** $p = \frac{2}{4 + 6} = \mathbf{0.20}$، $\theta = 6(0.25) = \mathbf{+1.50}$.
+3. **بعد 8 مرات `AckNoReply`:** $p = \frac{2}{4 + 8} = \frac{1}{6} \approx \mathbf{0.1667}$، $\theta = 8(0.25) = \mathbf{+2.00}$.
+4. **بلاغ واحد `AckMissedUrgency` (أمر عاجل فات الوكيل):** $\Delta\theta = -0.25 \times 5.0 = \mathbf{-1.25}$، فتهبط $\theta$ فورًا من $+2.00$ إلى $\mathbf{+0.75}$ (ما يعادل تعويض خمسة إنذارات كاذبة في خطوة واحدة!).
+5. **وصول `RevisionInvalidation` مهم ($V = 21.0 \ge 15.0$) من نفس المصدر:** يتفعّل حدّ الأمان (`safety_floor_applied = true`)، فيفرض $p_{\text{eff}} = \mathbf{0.50}$ و$\theta_{\text{eff}} = \mathbf{0.00}$.
+
+*(مُتحقَّق في [`tests/invariants.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-wake/tests/invariants.rs).)*
+
+</details>
+
+<details>
+<summary>جرّب بنفسك</summary>
+
+لماذا نبدأ بالتوزيع $\alpha_0 = 2, \beta_0 = 2$ بدل القسمة المباشرة $\frac{\text{acted}}{\text{acted} + \text{no\_reply}}$؟
+
+<details>
+<summary>اكشف الإجابة والشرح</summary>
+
+في القسمة المباشرة بدون تمهيد، لو انتهى أول استيقاظ برد `NO_REPLY` واحد سيصبح $p = 0 / 1 = 0.0$، ما يشلّ هذا المصدر نهائيًا من أول تجربة! البدء بـ $\text{Beta}(2, 2)$ يبقي $p$ دائمًا بين 0 و1 ويمنح انطلاقة هادئة للبيانات الجديدة.
+
+</details>
+
+</details>
+
+---
+
+## 5. عقود التشغيل المحفوظة والتسليم المضمون (`At-Least-Once`)
+
+إذا اعتمدت على دالة داخل الذاكرة فقط، ستضيع التنبيهات الحرجة لو انهار العامل أو نفدت ذاكرته (`OOM`)؛ وإذا أعدت المحاولة عشوائيًا فستُرسل الردود مرتين. يفصل `bunyan-wake` **قرار الاستيقاظ** عن **تنفيذه** عبر <Term id="durable-lease" lang="ar">عقود [`WakeLease`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-wake/src/lease.rs) المحفوظة</Term>، مع سياج مهلة `TTL`، و<Term id="at-least-once-delivery" lang="ar">مفتاح منع التكرار [`IdempotencyKey`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-wake/src/lease.rs)</Term> المشتق من `(scope, target, sorted signal_ids)`:
+
+```mermaid
+flowchart LR
+  P["Pending (attempt = 0)"] -->|"claim_lease(now, ttl)"| C["Claimed (attempt += 1, expires_at)"]
+  C -->|"commit_outcome(at < expires_at)"| DONE["Completed (AckActed / AckNoReply / AckMissedUrgency)"]
+  C -->|"commit_outcome(at >= expires_at)"| ERR["Err(LeaseExpired) — stale worker fenced"]
+  C -->|"reclaim_expired(now >= expires_at)"| P
+```
+
+<details>
+<summary>مثال عملي بالأرقام (خطوة بخطوة)</summary>
+
+1. الساعة **21:00:00Z**، يُصدر `SystemAlert` العقد `lease-0007` بمفتاح `idempotency_key = idem:ops-day:agent:main:1:9b136ef85b99d61d` (`status = Pending`).
+2. العامل `Worker A` يأخذ العقد عبر `claim_lease(..., ttl = 300s)` $\implies$ `attempt = 1`، `expires_at = 21:05:00Z`، ثم يتجمد.
+3. الساعة **21:06:00Z**، يستفيق `Worker A` متأخرًا ويحاول `commit_outcome(..., 21:06:00Z)` $\implies$ يُرفض فورًا بخطأ **`Err(Store(LeaseExpired))`** فلا يفسد الحالة بعد انتهاء مهلته.
+4. يستعيد المشرف العقود المنتهية عبر `reclaim_expired(..., 21:06:00Z)` $\implies$ يعود `lease-0007` إلى `Pending` مع الحفاظ على نفس `idempotency_key`.
+5. يأخذ `Worker B` العقد عبر `claim_lease(..., 21:06:05Z)` $\implies$ **`attempt = 2`** مع **نفس `idempotency_key` حرفيًا**، وينفّذ المهمة بأمان ويسلم `AckActed`.
+
+*(مُتحقَّق في [`tests/invariants.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-wake/tests/invariants.rs) وعبر إعادة تشغيل `SQLite` في [`tests/mcp_server.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-wake/tests/mcp_server.rs).)*
+
+</details>
+
+<details>
+<summary>جرّب بنفسك</summary>
+
+عاملان يتسابقان لاستدعاء `claim_lease` على نفس العقد `Pending` قبل انتهاء مهلة `TTL`. ما الذي يمنع أن يأخذه الاثنان معًا، ولماذا ترتّب الدالة `derive_idempotency_key` قائمة `signal_ids`؟
+
+<details>
+<summary>اكشف الإجابة والشرح</summary>
+
+أول طلب `claim_lease` ينقل العقد من `Pending` إلى `Claimed` داخل معاملة `SQLite` واحدة متكاملة (أو مقبض تخزين حصري)، فيحصل العامل الثاني فورًا على خطأ `Err(LeaseNotClaimable)`. أمّا ترتيب `signal_ids` فيضمن أن إعادة بناء نفس الدفعة تعطي دائمًا نفس `idempotency_key` بغض النظر عن ترتيب الإشارات.
+
+</details>
+
+</details>
+
+---
+
+## 6. محاكاة قابلة للتشغيل ليوم كامل (24 ساعة)
+
+شغّل المحاكاة المدمجة (`crates/bunyan-wake/examples/walkthrough.rs`) لتتبع السيناريوهات كلها على مدار 24 ساعة:
+
+```bash
+cargo run -p bunyan-wake --example walkthrough
+```
+
+المخرج الفعلي:
+
+```text
+========================================================================
+  bunyan-wake :: 24-Hour Salience Cascade & Value-of-Computation Tour
+========================================================================
+
+[02:30] VIP DM (quiet hours) -> DeferUntil { at: Timestamp(1796454000), net_value_now: -9.973790988564241, wake_cost_now: 14.6, reason: "quiet-hours surcharge exceeds expected delay loss" }
+[07:00] poll_due flushed 1 deferred lease(s): lease-0001 (signals=1)
+[09:00] Bulk newsletter -> Drop { reason: "bulk/unsubscribe header" }
+
+[10:15] VIP pre-demo DM (V=28.80, calibrated p=0.88) -> WakeNow { net_value: 4.473119353706773, expected_benefit: 7.184230464817884, wake_cost: 2.7111111111111112, coalesced_signals: 1 }
+[2026-12-05T12:00:00Z] Colleague fragment 'sig-1200-1' -> Coalesce (n=1, U=0.7795 < 2.7111)
+[2026-12-05T12:00:30Z] Colleague fragment 'sig-1200-2' -> Coalesce (n=2, U=1.5462 < 2.7111)
+[2026-12-05T12:01:00Z] Colleague fragment 'sig-1200-3' -> Coalesce (n=3, U=2.3002 < 2.7111)
+[2026-12-05T12:01:30Z] Colleague fragment 'sig-1200-4' -> WakeNow! Fired 1 lease (lease-0003) for 4 signals (U=3.0417 >= 2.7111)
+
+[15:00] Unknown billing email (tier=Tier1Classifier, V=17.60, tau=1800s) -> WakeNow { net_value: 1.779032929400067, expected_benefit: 4.490144040511178, wake_cost: 2.7111111111111112, coalesced_signals: 1 }
+[16:00] Unchanged timer poll -> Drop { reason: "unchanged timer poll" }
+[16:05] Changed timer poll #1 (p=0.50) -> WakeNow { net_value: 0.20838617469333665, expected_benefit: 2.919497285804448, wake_cost: 2.7111111111111112, coalesced_signals: 1 }
+[16:06] Agent returned NO_REPLY -> calibrated p=0.4000, theta_offset=+0.25
+[16:35] Changed timer poll #2 (p=0.4000, offset=+0.25) -> Coalesce { bucket_window_secs: 900, buffered_signals: 1, accumulated_benefit: 2.3355978286435586, wake_threshold: 2.9611111111111112 }
+[16:50] Max-wait flushed lease-0006 -> another NO_REPLY dropped p=0.3333, theta_offset=+0.50
+[18:00] Reported AckMissedUrgency -> asymmetric recovery pulled theta_offset to -0.75
+
+[21:00] Worker A claimed lease-0007 (attempt=1, idempotency_key=idem:ops-day:agent:main:1:9b136ef85b99d61d, expires_at=2026-12-05T21:05:00Z)
+[21:06] Late commit from stalled Worker A -> Err(Store(LeaseExpired { scope: ScopeId("ops-day"), lease_id: LeaseId("lease-0007"), expired_at: Timestamp(1796504700), attempted_at: Timestamp(1796504760) }))
+[21:06] Worker B reclaimed & completed lease-0007 (attempt=2, same_idempotency_key=true, outcome=AckActed)
+```
+
+---
+
+## 7. قاعدة SQLite، وخادم MCP، ومهارة الوكيل
+
+تعيش كل محوّلات التخزين والبروتوكول داخل `crates/bunyan-wake/` خلف <Term id="cargo-feature-flag" lang="ar">خيارات التفعيل في Cargo</Term> ومربوطة عبر <Term id="hexagonal-port" lang="ar">واجهة الفصل `WakeStore`</Term>:
+
+| خيار التفعيل | المحتوى | الاعتماديات الخارجية |
+| --- | --- | --- |
+| `default = []` | النواة الصافية بلا ملفات + `InMemoryWakeStore` (تخزين في الذاكرة) | `serde` و`thiserror` فقط |
+| `sqlite` | `SqliteWakeStore` (`src/sqlite.rs`): وضع `WAL` (كتابة سريعة وآمنة)، مفاتيح أجنبية `FKs`، `schema_migrations`، وعزل `(scope, ...)` | `rusqlite` (`bundled`)، `serde_json` |
+| `mcp` | `sqlite` + خادم `bunyan-wake-mcp` عبر `stdio JSON-RPC 2.0` (`--db`، `--scope`، 6 أدوات) + إضافة الوكيل ([`plugin/`](https://github.com/aboudzein/bunyan/tree/main/crates/bunyan-wake/plugin)) | نفس اعتماديات `sqlite` |
+
+أدوات `MCP` المتاحة: `wake_ingest_signal`، و`wake_poll_due`، و`wake_claim_lease`، و`wake_commit_outcome`، و`wake_reclaim_expired`، و`wake_source_stats`.
+
+---
+
+## 8. النظرية الثابتة مقابل الاختيارات الهندسية — ومتى ينكسر النموذج؟
+
+كل وحدة في «بُنيان» تذكر الأساس النظري الصريح ومواضع حدوده في الواقع:
+
+- **النظرية الثابتة:** شبكة الأهمية *Salience Network* (مينون وأودين 2010)، التحكم الحَدَثي *Event-Triggered Control* (2002/2007)، معايير *Value of Computation* (1987/1989)، النموذج العصبي *Leaky Integrate-and-Fire* (1907)، ومعايرة *Beta-Bernoulli*.
+- **اختيارات هندسية قابلة للتعديل:** أوزان الفئات `[0, 1.5, 5, 12, 30]`، وأسّ الازدحام التربيعي `2`، وسقف الانتظار `900 s`، وحدّ الأمان `V >= 15.0` هي ثوابت ضبط عملية وليست قوانين فيزيائية مطلقة.
+- **أين ينكسر النموذج (حدود الصدق):**
+  1. **البداية الباردة للمصادر الجديدة:** أي مرسل جديد بدون تاريخ مسبق يعتمد على افتراضات البداية (`prior_strength = 4.0`). الرسائل الجماعية التي لا تحمل ترويسة `List-Unsubscribe` قد تسبّب إيقاظات أولية حتى تهذّبها معايرة `NO_REPLY`.
+  2. **طوارئ بصياغة هادئة في قناة مزعجة:** إذا جمع مصدر ما الكثير من `NO_REPLY` ثم أرسل طارئًا مستعجلًا بدون علامة `VIP` أو موعد نهائي أو كلمات استعجال واضحة في `Tier 1`، فقد يؤجّل ما لم يتدخّل `AckMissedUrgency`.
+  3. **الأخطاء الصامتة للسلبيات الكاذبة:** ردود `AckNoReply` تصل تلقائيًا عند كل استيقاظ غير مفيد، أمّا `AckMissedUrgency` فتحتاج بلاغًا من المراقب أو المستخدم (`record_missed_urgency`). بدون حلقة مراجعة، تنحاز المعايرة للهدوء الزائد—ولذلك وجود حدّ الأمان `V >= 15.0` ضروري.
+  4. **جمع مصادر مختلفة تحت `SourceKey` واحد:** دمج كل الإيميلات في مفتاح واحد مثل `"email"` يجعل النشرات المزعجة تخفّض ثقة تنبيهات الفواتير الحرجة. استخدم دائمًا `SourceKey` دقيقًا لكل مصدر.
+
+---
+
+## اقرأ الشيفرة بالترتيب
+
+ابدأ من الملف 1 وتابع حتى الملف 7:
+
+| الترتيب | الوحدة | ما الذي تبحث عنه |
+| --- | --- | --- |
+| 1 | [`src/signal.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-wake/src/signal.rs) | `ScopeId`، `TargetId`، `SourceKey`، `ChannelKind`، `CategoryDistribution`، `KnownContext`، وتوقيت `Timestamp` |
+| 2 | [`src/cascade.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-wake/src/cascade.rs) | قواعد `Tier 0` تحت `1 ms`، معامل الموعد النهائي، `urgency_to_tau_secs`، وواجهة `SignalClassifier` |
+| 3 | [`src/voc.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-wake/src/voc.rs) | دوال `delay_loss`، و`wake_cost`، و`net_value`، و`RuntimeState`، و`WakeDecision` |
+| 4 | [`src/bucket.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-wake/src/bucket.rs) | سلة `PendingBucket` لنموذج `LIF`، وتجميع الدفعات، وتأجيل ساعات الهدوء |
+| 5 | [`src/calibrate.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-wake/src/calibrate.rs) | إحصاءات `SourceStats` (`Beta-Bernoulli`)، وتحديث `FN/FP` غير المتماثل، وحدّ الأمان |
+| 6 | [`src/lease.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-wake/src/lease.rs) | عقد `WakeLease`، ومفتاح `IdempotencyKey` المستقل عن الترتيب، ونتائج `WakeOutcome` |
+| 7 | [`src/store.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-wake/src/store.rs) و[`src/engine.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-wake/src/engine.rs) | واجهة الفصل `WakeStore`، ومخزن الذاكرة `InMemoryWakeStore`، والمحرّك `WakeEngine` |
+| — | [`src/sqlite.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-wake/src/sqlite.rs) | مخزن `SqliteWakeStore` (وضع `WAL`، المفاتيح الأجنبية، جدول `schema_migrations`) |
+| — | [`src/bin/bunyan-wake-mcp.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-wake/src/bin/bunyan-wake-mcp.rs) | خادم `stdio JSON-RPC 2.0 MCP` (`6` أدوات) |
+| — | [`docs/CONCEPTS.md`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-wake/docs/CONCEPTS.md) | المراجع العلمية، والتقديرات الهندسية، وحدود الصدق |
+| — | [`docs/ADR-0001`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-wake/docs/ADR-0001-wake-architecture.md) | وثيقة القرار المعماري والمفاضلات |
+| — | [`tests/invariants.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-wake/tests/invariants.rs) | اختبارات الثوابت الرياضية والأمثلة الرقمية المذكورة هنا |

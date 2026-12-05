@@ -7,18 +7,53 @@ status: "live"
 repoPath: "crates/bunyan-wake"
 ---
 
-`bunyan-wake` is the fourth pillar in Bunyan. While `bunyan-mnemonic` schedules human active recall and `bunyan-revision` tracks changing beliefs, `bunyan-wake` governs **agent attention**: deciding *whether*, *when*, and *in what consolidated batch* an always-on agent should wake and pay the token, focus, and interruption cost of running a reasoning turn.
+import Term from '../../components/Term.astro';
 
-Everything inside [`crates/bunyan-wake`](https://github.com/aboudzein/bunyan/tree/main/crates/bunyan-wake) starts as pure zero-I/O Rust (`default = []`), with optional Cargo feature flags adding bundled SQLite persistence (`sqlite`) and a stdio MCP server + agent playbook (`mcp`).
+`bunyan-wake` is the fourth pillar in Bunyan. While [`bunyan-mnemonic`](../mnemonic/) schedules human active recall and [`bunyan-revision`](../revision/) tracks changing beliefs, `bunyan-wake` governs **agent attention**: deciding *whether*, *when*, and *in what consolidated batch* an always-on agent should wake and pay the token, focus, and interruption cost of running a reasoning turn.
+
+Everything inside [`crates/bunyan-wake`](https://github.com/aboudzein/bunyan/tree/main/crates/bunyan-wake) starts as pure zero-I/O Rust (`default = []`), with optional <Term id="cargo-feature-flag" lang="en">Cargo feature flags</Term> adding bundled SQLite persistence (`sqlite`) and a stdio MCP server + agent playbook (`mcp`).
+
+---
+
+## Before the theory: a real-life example (Input → What Happens → Output)
+
+Suppose an always-on assistant monitors chat messages, cron polls, and system alerts for an engineering room (`40,000` active room tokens).
+
+<div class="example-box">
+
+**Starting state:**
+
+- Daytime base <Term id="interrupt-cost" lang="en">wake cost</Term> is `2.7111`; during **quiet hours (`02:30 AM`)** a `12.0` surcharge pushes wake cost to `14.60`.
+- Signals arrive from cron timers, VIP colleagues, unknown emails, and bursty chat threads.
+
+**Input:** Three representative events arrive across the day:
+
+1. **02:30 AM:** A routine VIP direct message (no deadline, `V = 19.2`, `p = 0.85`).
+2. **02:30 AM:** A critical outage `SystemAlert` (`V = 30.0`, `p = 0.95`, `tau = 600 s`).
+3. **12:00 PM:** Four quick fragments from a teammate spaced 30 seconds apart (`"hey"`, `"quick thought"`, `"about the queue"`, `"can we look?"`).
+
+**What Happens:**
+
+1. **<Term id="salience-cascade" lang="en">3-Tier Salience Cascade</Term> & <Term id="value-of-computation" lang="en">Value of Computation (`VoC`)</Term>:** Tier 0 filters unchanged polls and bulk mail in `< 1 ms`. For the 02:30 AM VIP DM, expected delay loss (`4.63`) minus quiet-hours wake cost (`14.60`) gives `NetValue = -9.97` $\implies$ `DeferUntil(07:00)`. For the outage `SystemAlert`, `DelayLoss = 18.96` yields `NetValue = +3.42` $\implies$ `WakeNow`.
+2. **<Term id="leaky-integrate-and-fire" lang="en">Leaky Integrate-and-Fire (`LIF`) Coalescing</Term>:** The first three daytime chat fragments charge membrane potential `U` (`0.78 -> 1.55 -> 2.30 < 2.71`), buffering silently; the 4th message crosses threshold (`3.04 >= 2.71`) and fires **one** <Term id="durable-lease" lang="en">durable `WakeLease`</Term> covering all four.
+3. **Closed-loop <Term id="no-reply-calibration" lang="en">`NO_REPLY` Calibration</Term> & Recovery:** Whenever a noisy poller triggers wakes that end in `AckNoReply`, `theta` rises (`+0.25` per false alarm) while a missed urgency pulls it back 5x faster (`-1.25`), and expired worker turns reclaim cleanly via deterministic `IdempotencyKey`s.
+
+**Exact Output:**
+
+- Routine 02:30 AM messages wait cleanly until `07:00`, while critical alerts break straight through.
+- Four chat fragments cost **1 agent turn instead of 4**.
+- Crashed workers never drop approved wakes or duplicate replies (<Term id="at-least-once-delivery" lang="en">at-least-once delivery</Term>).
+
+</div>
 
 ---
 
 ## 1. The 3-Tier Salience Cascade & Typed Tier 1 Classification
 
-Human brains do not engage slow executive deliberation for every sensory twitch. Following **Menon & Uddin's (2010)** *Salience Network* model (anterior insula + dorsal anterior cingulate cortex acting as a fast filter switching executive control on or off), `bunyan-wake` splits triage across three tiers:
+Human brains do not engage slow executive deliberation for every sensory twitch. Following **Menon & Uddin's (2010)** *Salience Network* model (anterior insula + dorsal anterior cingulate cortex acting as a fast filter switching executive control on or off), `bunyan-wake` splits triage across <Term id="salience-cascade" lang="en">three tiers</Term>:
 
-- **Tier 0 (`< 1 ms`, zero model calls):** Pure deterministic checks on [`KnownContext`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-wake/src/signal.rs). Unchanged `ScheduledTimer` polls and bulk `List-Unsubscribe` newsletters drop immediately; `SystemAlert`, `RevisionInvalidation`, VIP direct messages, and explicit `@mentions` compute expected stakes deterministically.
-- **Tier 1 (Optional System-1 [`SignalClassifier`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-wake/src/cascade.rs)):** Invoked *only* on ambiguous items (such as an unknown non-VIP email). It emits three typed probabilistic quantities—matching constrained classifiers like **TypeSafe Jev** or a tiny local model:
+- **Tier 0 (`< 1 ms`, zero model calls):** Pure deterministic checks on [`KnownContext`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-wake/src/signal.rs). Unchanged `ScheduledTimer` polls and bulk `List-Unsubscribe` newsletters drop immediately; `SystemAlert`, <Term id="invalidation-event" lang="en">`RevisionInvalidation`</Term>, VIP direct messages, and explicit `@mentions` compute expected stakes deterministically.
+- **Tier 1 (Optional System-1 [`SignalClassifier`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-wake/src/cascade.rs)):** Invoked *only* on ambiguous items (such as an unknown non-VIP email). It emits three <Term id="signal-classifier" lang="en">typed probabilistic quantities</Term>—matching constrained classifiers like **TypeSafe Jev** or a tiny local model:
   1. `choice`: probability vector $(q_0, q_1, q_2, q_3, q_4)$ across `Noise`, `Fyi`, `Coordination`, `ActionRequired`, and `Critical`.
   2. `urgency_score` $u \in [0, 1]$ mapped smoothly to an exponential decay timescale:
      $$\tau(u) = \tau_{\max} \cdot \left(\frac{\tau_{\min}}{\tau_{\max}}\right)^u = 14400 \cdot 2^{-4u}$$
@@ -81,7 +116,7 @@ A newsletter carries `has_list_unsubscribe = true` AND the sender happens to be 
 
 ## 2. Value of Computation (VoC) & Cost of Delay
 
-Grounded in **Russell & Wefald (1989, 1991)** (*Principles of Metareasoning*) and **Horvitz (1987, 1989)** (*Bounded Rationality*), waking the full agent is treated as an economic decision comparing the **expected loss avoided by waking now** against the **runtime cost of interrupting**:
+Grounded in **Russell & Wefald (1989, 1991)** (*Principles of Metareasoning*) and **Horvitz (1987, 1989)** (*Bounded Rationality*), waking the full agent is treated as an economic <Term id="value-of-computation" lang="en">Value of Computation (`VoC`)</Term> decision comparing the **expected loss avoided by waking now** against the **runtime <Term id="interrupt-cost" lang="en">cost of interrupting</Term>**:
 
 $$
 \text{DelayLoss}(V, \Delta t, \tau) = V \left(1 - e^{-\Delta t / \tau}\right)
@@ -138,7 +173,7 @@ Suppose the 2:30 AM room has a warm prompt cache (`warm_cache = true`, discount 
 
 ## 3. Leaky Integrate-and-Fire Burst Coalescing
 
-People rarely write one self-contained prompt in chat—they send `"hey"`, `"quick thought"`, `"about the queue"`, `"can we look?"` across ninety seconds. Following **Lapicque's (1907)** *Leaky Integrate-and-Fire (LIF)* neuron model and **Tabuada (2007)** / **Åström & Bernhardsson (2002)** (*Event-Triggered Control*), each `(ScopeId, TargetId)` integrates incoming benefits into a decaying membrane potential $U(t)$:
+People rarely write one self-contained prompt in chat—they send `"hey"`, `"quick thought"`, `"about the queue"`, `"can we look?"` across ninety seconds. Following **Lapicque's (1907)** *<Term id="leaky-integrate-and-fire" lang="en">Leaky Integrate-and-Fire (`LIF`)</Term>* neuron model and **Tabuada (2007)** / **Åström & Bernhardsson (2002)** (*Event-Triggered Control*), each `(ScopeId, TargetId)` integrates incoming benefits into a decaying membrane potential $U(t)$:
 
 $$
 U(t_i) = U(t_{i-1}) \cdot \exp\!\left(-\frac{t_i - t_{i-1}}{\tau_{\text{leak}}}\right) + p_{\text{eff},i} \cdot \text{DelayLoss}_i
@@ -190,7 +225,7 @@ What happens if those exact same two messages (`msg-1`, `msg-2`) arrive and the 
 
 ## 4. Online `NO_REPLY` Feedback Calibration & Asymmetric Loss
 
-Static thresholds rot quickly: one background timer cries wolf until agents keep returning `NO_REPLY`, while another rare channel is genuine every time. `bunyan-wake` treats each `(ScopeId, SourceKey)` action rate as a Beta-Bernoulli posterior and adapts thresholds asymmetrically ($\lambda_{\text{FN}} = 5.0 \gg \lambda_{\text{FP}} = 1.0$, $\eta = 0.25$):
+Static thresholds rot quickly: one background timer cries wolf until agents keep returning `NO_REPLY`, while another rare channel is genuine every time. <Term id="no-reply-calibration" lang="en">Online `NO_REPLY` calibration</Term> in `bunyan-wake` treats each `(ScopeId, SourceKey)` action rate as a Beta-Bernoulli posterior and adapts thresholds asymmetrically ($\lambda_{\text{FN}} = 5.0 \gg \lambda_{\text{FP}} = 1.0$, $\eta = 0.25$):
 
 $$
 p = \frac{\alpha_0 + \text{acted}}{\alpha_0 + \beta_0 + \text{acted} + \text{no\_reply}} \in (0, 1)
@@ -254,7 +289,7 @@ Under unsmoothed MLE, a single early `NO_REPLY` on signal #1 would yield $p = 0 
 
 ## 5. Durable Leased At-Least-Once Delivery
 
-Firing an in-process callback loses urgent alerts when a worker OOM-kills mid-turn; naively re-queuing duplicates outbound messages. `bunyan-wake` isolates **decision** from **execution** using explicit [`WakeLease`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-wake/src/lease.rs) state transitions, TTL fencing, and deterministic [`IdempotencyKey`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-wake/src/lease.rs)s derived from `(scope, target, sorted signal_ids)`:
+Firing an in-process callback loses urgent alerts when a worker OOM-kills mid-turn; naively re-queuing duplicates outbound messages. `bunyan-wake` delivers <Term id="at-least-once-delivery" lang="en">at-least-once execution</Term> while isolating **decision** from **execution** using explicit <Term id="durable-lease" lang="en">[`WakeLease`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-wake/src/lease.rs)</Term> state transitions, TTL fencing, and deterministic [`IdempotencyKey`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-wake/src/lease.rs)s derived from `(scope, target, sorted signal_ids)`:
 
 ```mermaid
 flowchart LR
@@ -335,7 +370,7 @@ Captured output:
 
 ## 7. Feature-Gated SQLite, MCP Server, & Agent Plugin
 
-Following Bunyan's one-folder-per-pillar layout, every adapter lives inside `crates/bunyan-wake/` behind explicit Cargo feature flags:
+Following Bunyan's one-folder-per-pillar layout, every adapter lives inside `crates/bunyan-wake/` behind explicit <Term id="cargo-feature-flag" lang="en">Cargo feature flags</Term> wired through the <Term id="hexagonal-port" lang="en">`WakeStore` hexagonal port</Term>:
 
 | Feature Flag | Contents | External Deps |
 | --- | --- | --- |

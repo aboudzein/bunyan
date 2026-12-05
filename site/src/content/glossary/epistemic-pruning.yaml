@@ -1,0 +1,31 @@
+en:
+  title: "Epistemic Pruning"
+  short_intuition: "Immediately evicting outdated, retracted, or contradicted facts from the active prompt before relevance search ever sees them."
+  real_life_example: "When the team switches from Provider-Alpha to Provider-Beta on turn 22, a 5,000-token Provider-Alpha benchmark is hard-evicted (`E = 0.0`) so it cannot distract turn 23."
+  full_explanation: |
+    Semantic similarity and keyword search do not know whether a statement is still true—old benchmarks for an abandoned SDK look almost identical in embeddings to the new SDK plan. Keeping superseded items in the prompt turns them into **Context Rot distractors**.
+
+    `bunyan-compact` tags each `ContextItem` with an explicit `EpistemicState` driven by upstream truth systems such as `bunyan-revision`. Any item marked `Superseded`, `Retracted`, or `StaleDependent` receives epistemic multiplier `E = 0.0`, overriding recency pins (`last_k_turns`) and deterministically evicting it into a lossless `DiskPointer` during Stage A.
+
+    Meanwhile, `Contested` items receive a boost (`E = 1.2`) and stay pinned inside `open_conflicts` until resolved, so the agent sees active disagreements clearly instead of guessing silently.
+
+ar:
+  title: "تنقية المعلومات الباطلة (Epistemic Pruning)"
+  short_intuition: "إخراج أي معلومة انتهت صلاحيتها أو تم التراجع عنها فورًا من نافذة الحوار قبل أن تضلّل النموذج أو تلتقطها محركات البحث الدلالي."
+  real_life_example: "إذا غيّر الفريق المزوّد من `Provider-Alpha` إلى `Provider-Beta` في الجولة 22، يخرج تقرير قياس الأداء القديم ذو 5,000 وحدة نصية فورًا (`E = 0.0`) حتى لا يربك النموذج في الجولة 23."
+  full_explanation: |
+    البحث بالتشابه الدلالي (`semantic similarity`: مقارنة المعاني بالأرقام المتجهة) لا يميّز بين الحقيقة الحالية والقرار الملغى؛ فملف يشرح مكتبة قديمة يحمل الكلمات نفسها تقريبًا للمكتبة الجديدة. بقاء هذه النصوص في الحوار يجعلها مشتتات خطيرة تسبب **Context Rot** (تدهور التركيز بسبب التشويش).
+
+    يربط `bunyan-compact` كل عنصر في السياق (`ContextItem`) بحالة صحة صريحة `EpistemicState` تتحدّث عند وصول إشعار من `bunyan-revision`. أي عنصر حالته `Superseded` (استُبدل بمعلومة أحدث)، أو `Retracted` (تم سحبه)، أو `StaleDependent` (مبني على معلومة سقطت) يأخذ المعامل `E = 0.0`، فيُخرج فورًا إلى `DiskPointer` (بطاقة مرجعية على القرص) حتى لو كان في آخر جولات الحوار.
+
+    في المقابل، تأخذ المعلومات في حالة `Contested` (تعارض مفتوح لم يُحسم) معامل تعزيز `E = 1.2` وتُثبّت أمام الوكيل في قائمة `open_conflicts` (النزاعات المفتوحة) ليراها بوضوح حتى يحسمها.
+
+related:
+  - observation-masking
+  - context-rot
+  - supersession
+  - invalidation-event
+  - contested-conflict
+modules:
+  - compact
+  - revision
