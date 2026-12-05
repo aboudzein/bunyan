@@ -30,6 +30,9 @@ Every live crate in this workspace follows the same reading path:
 - `bunyan-revision` (`default`): pure bi-temporal AGM belief revision, epistemic entrenchment, Doyle TMS cascades, and `InMemoryRevisionStore`.
 - `bunyan-revision` (`--features sqlite`): `SqliteRevisionStore` with bundled SQLite, WAL mode, foreign keys, versioned migrations, and Outbox `invalidation_events`.
 - `bunyan-revision` (`--features mcp`): `bunyan-revision-mcp` stdio JSON-RPC 2.0 server (6 tools) + Claude Code / Codex `plugin/SKILL.md`.
+- `bunyan-wake` (`default`): pure 3-tier salience cascade, Value of Computation gating, leaky integrate-and-fire coalescing, online `NO_REPLY` calibration, durable leases, and `InMemoryWakeStore`.
+- `bunyan-wake` (`--features sqlite`): `SqliteWakeStore` with bundled SQLite, WAL mode, foreign keys, versioned migrations, and multi-tenant isolation.
+- `bunyan-wake` (`--features mcp`): `bunyan-wake-mcp` stdio JSON-RPC 2.0 server (6 tools) + Claude Code / Codex `plugin/SKILL.md`.
 
 ## Modules
 
@@ -37,6 +40,7 @@ Every live crate in this workspace follows the same reading path:
 | --- | --- | --- | --- |
 | [`bunyan-mnemonic`](crates/bunyan-mnemonic) | **Live** | Human concept memory & active recall (FSRS-5 DSR + Zettelkasten graph + optional `sqlite` & `mcp` server) | [aboudzein.github.io/bunyan/mnemonic/](https://aboudzein.github.io/bunyan/mnemonic/) |
 | [`bunyan-revision`](crates/bunyan-revision) | **Live** | Bi-temporal AGM belief revision, epistemic entrenchment, conflict handling, and Doyle TMS cascades (+ optional `sqlite` & `mcp` server) | [aboudzein.github.io/bunyan/revision/](https://aboudzein.github.io/bunyan/revision/) |
+| [`bunyan-wake`](crates/bunyan-wake) | **Live** | 3-tier salience cascade, Value of Computation gating, leaky integrate-and-fire coalescing, online `NO_REPLY` calibration, and durable leases (+ optional `sqlite` & `mcp` server) | [aboudzein.github.io/bunyan/wake/](https://aboudzein.github.io/bunyan/wake/) |
 | `bunyan-provenance` | Planned | Claim lineage, excerpt grounding, and verifiable citation graphs | — |
 
 ## Quickstart
@@ -53,6 +57,9 @@ cargo run -p bunyan-mnemonic --example walkthrough
 
 # Run the software-release belief revision simulation for bunyan-revision
 cargo run -p bunyan-revision --example walkthrough
+
+# Run the 24-hour salience cascade and VoC simulation for bunyan-wake
+cargo run -p bunyan-wake --example walkthrough
 
 # Build local API documentation with zero missing-docs warnings
 cargo doc --workspace --all-features --no-deps --open

@@ -1,0 +1,381 @@
+---
+title: "bunyan-wake: Salience Cascade, VoC Gating & Online Calibration"
+crateName: "bunyan-wake"
+description: "Inside bunyan-wake: 3-tier salience cascade, Value of Computation (VoC) gating, leaky integrate-and-fire coalescing, online NO_REPLY calibration, and durable leases."
+date: 2026-12-05
+status: "live"
+repoPath: "crates/bunyan-wake"
+---
+
+`bunyan-wake` is the fourth pillar in Bunyan. While `bunyan-mnemonic` schedules human active recall and `bunyan-revision` tracks changing beliefs, `bunyan-wake` governs **agent attention**: deciding *whether*, *when*, and *in what consolidated batch* an always-on agent should wake and pay the token, focus, and interruption cost of running a reasoning turn.
+
+Everything inside [`crates/bunyan-wake`](https://github.com/aboudzein/bunyan/tree/main/crates/bunyan-wake) starts as pure zero-I/O Rust (`default = []`), with optional Cargo feature flags adding bundled SQLite persistence (`sqlite`) and a stdio MCP server + agent playbook (`mcp`).
+
+---
+
+## 1. The 3-Tier Salience Cascade & Typed Tier 1 Classification
+
+Human brains do not engage slow executive deliberation for every sensory twitch. Following **Menon & Uddin's (2010)** *Salience Network* model (anterior insula + dorsal anterior cingulate cortex acting as a fast filter switching executive control on or off), `bunyan-wake` splits triage across three tiers:
+
+- **Tier 0 (`< 1 ms`, zero model calls):** Pure deterministic checks on [`KnownContext`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-wake/src/signal.rs). Unchanged `ScheduledTimer` polls and bulk `List-Unsubscribe` newsletters drop immediately; `SystemAlert`, `RevisionInvalidation`, VIP direct messages, and explicit `@mentions` compute expected stakes deterministically.
+- **Tier 1 (Optional System-1 [`SignalClassifier`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-wake/src/cascade.rs)):** Invoked *only* on ambiguous items (such as an unknown non-VIP email). It emits three typed probabilistic quantities—matching constrained classifiers like **TypeSafe Jev** or a tiny local model:
+  1. `choice`: probability vector $(q_0, q_1, q_2, q_3, q_4)$ across `Noise`, `Fyi`, `Coordination`, `ActionRequired`, and `Critical`.
+  2. `urgency_score` $u \in [0, 1]$ mapped smoothly to an exponential decay timescale:
+     $$\tau(u) = \tau_{\max} \cdot \left(\frac{\tau_{\min}}{\tau_{\max}}\right)^u = 14400 \cdot 2^{-4u}$$
+  3. `action_needed_prob` $p_{\text{cls}} \in (0, 1)$.
+- **Tier 2 (`WakeNow` lease):** Only signals crossing the calibrated Value of Computation threshold mint a durable wake lease for the full reasoning session.
+
+Expected stakes amplify near hard external deadlines (`valid_until` inside horizon $H = 7200\text{ s}$):
+
+$$
+m_{\text{dl}} = 1 + b_{\max} \cdot \left(1 - \operatorname{clamp}\!\left(\frac{t_{\text{dl}} - t_{\text{now}}}{H},\, 0,\, 1\right)\right), \qquad V = m_{\text{dl}} \sum_{k=0}^{4} q_k w_k
+$$
+
+```mermaid
+flowchart TD
+  S["Incoming Signal + KnownContext"] --> T0{"Tier 0 Deterministic Rules<br/>(< 1 ms, zero models)"}
+  T0 -->|"Unchanged timer / bulk header"| DROP["Drop (noise suppressed)"]
+  T0 -->|"VIP, SystemAlert, DM, Invalidation"| VOC["Tier 2 VoC + LIF Gate"]
+  T0 -->|"Ambiguous Email / Group Chatter"| T1["Tier 1 SignalClassifier<br/>(TypeSafe Jev / local model:<br/>Choice + Score + Noul)"]
+  T1 --> VOC
+  VOC -->|"NetValue >= 0"| LEASE["Mint Durable WakeLease"]
+  VOC -->|"Quiet hours"| DEFER["DeferUntil 07:00"]
+  VOC -->|"Fragment burst"| BUCKET["Coalesce in LIF Bucket"]
+```
+
+<details>
+<summary>Worked example (step by step)</summary>
+
+Compare two signals at **10:15 AM** using default weights $w = (0,\, 1.5,\, 5.0,\, 12.0,\, 30.0)$ and deadline horizon $H = 7200\text{ s}$ ($b_{\max} = 1.0$):
+
+1. **VIP Direct Message with a 60-minute pre-demo deadline (`valid_until = 11:15 AM`):**
+   - Tier 0 assigns `q = (0, 0, 0, 0.60, 0.40)`, $p_{\text{cls}} = 0.85$, $\tau = 1800\text{ s}$.
+   - Base stakes: $V_{\text{base}} = 0.60(12.0) + 0.40(30.0) = 7.2 + 12.0 = \mathbf{19.2}$.
+   - Remaining time $3600\text{ s} \implies$ deadline boost $m_{\text{dl}} = 1 + 1.0 \cdot (1 - 3600/7200) = \mathbf{1.50}$.
+   - Total expected stakes: $V = 19.2 \times 1.50 = \mathbf{28.8}$.
+2. **Unknown billing urgency email (`"Overdue invoice warning: payment required..."`):**
+   - No VIP/unsubscribe headers $\implies$ Tier 0 escalates to Tier 1 `DeterministicStubClassifier`.
+   - Classifier returns `Choice = (0, 0, 0.10, 0.55, 0.35)`, `Score u = 0.75`, `Noul p_cls = 0.90`.
+   - Stakes: $V = 0.10(5.0) + 0.55(12.0) + 0.35(30.0) = 0.5 + 6.6 + 10.5 = \mathbf{17.6}$.
+   - Timescale: $\tau(0.75) = 14400 \cdot 2^{-4(0.75)} = 14400 / 8 = \mathbf{1800\text{ s}}$.
+
+*(Both numbers verified directly in [`tests/invariants.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-wake/tests/invariants.rs).)*
+
+</details>
+
+<details>
+<summary>Practice it yourself</summary>
+
+A newsletter carries `has_list_unsubscribe = true` AND the sender happens to be marked `is_vip_sender = true`. Does Tier 0 suppress it automatically as bulk mail?
+
+<details>
+<summary>Reveal answer &amp; intuition</summary>
+
+**No.** Tier 0 only suppresses bulk/unsubscribe traffic when `!is_vip_sender && !explicit_mention`. A human contact sending from a list server or calendar bridge stays safe from accidental bulk-header drops.
+
+</details>
+
+</details>
+
+---
+
+## 2. Value of Computation (VoC) & Cost of Delay
+
+Grounded in **Russell & Wefald (1989, 1991)** (*Principles of Metareasoning*) and **Horvitz (1987, 1989)** (*Bounded Rationality*), waking the full agent is treated as an economic decision comparing the **expected loss avoided by waking now** against the **runtime cost of interrupting**:
+
+$$
+\text{DelayLoss}(V, \Delta t, \tau) = V \left(1 - e^{-\Delta t / \tau}\right)
+$$
+
+$$
+\text{WakeCost} = c_{\text{base}} + w_{\text{bloat}} \cdot \frac{\text{room\_tokens}}{100{,}000} + w_{\text{cong}} \left(\frac{\text{wakes\_this\_hour}}{\text{cap}}\right)^2 + c_{\text{quiet}} - c_{\text{warm}}
+$$
+
+$$
+\text{NetValue} = p_{\text{eff}} \cdot \text{DelayLoss}(V, \Delta t, \tau) - \text{WakeCost}
+$$
+
+Notice two structural properties:
+
+- **Quadratic congestion damping:** Under a wake storm, $(n / \text{cap})^2$ grows super-linearly so the fifth wake in an hour requires dramatically higher stakes than the first.
+- **Asymmetric sleep protection:** During quiet hours, adding $c_{\text{quiet}} = 12.0$ defers routine messages cleanly until morning—while a `SystemAlert` ($V = 30.0, \tau = 600\text{ s}$) still breaks straight through.
+
+<details>
+<summary>Worked example (step by step)</summary>
+
+Fix default VoC weights ($c_{\text{base}} = 2.0$, $w_{\text{bloat}} = 1.5$, $w_{\text{cong}} = 4.0$, $\text{cap} = 6$, $c_{\text{quiet}} = 12.0$, $\Delta t = 600\text{ s}$):
+
+1. **10:15 AM pre-demo VIP DM (`room_tokens = 40_000`, `wakes_this_hour = 1`, daytime):**
+   - $\text{DelayLoss}(28.8,\, 600,\, 1800) = 28.8\,(1 - e^{-1/3}) \approx \mathbf{8.1639}$.
+   - $\text{WakeCost} = 2.0 + 1.5(0.4) + 4.0(1/6)^2 = 2.0 + 0.60 + 0.1111 \approx \mathbf{2.7111}$.
+   - $\text{NetValue} = 0.85 \times 8.1639 - 2.7111 = 6.9393 - 2.7111 = \mathbf{+4.2282} \implies$ **`WakeNow`**.
+2. **2:30 AM same VIP DM without deadline (`V = 19.2`, `room_tokens = 40_000`, `wakes = 0`, `is_quiet_hours = true` until `07:00`):**
+   - $\text{WakeCost} = 2.0 + 0.60 + 0 + 12.0 = \mathbf{14.60}$.
+   - $\text{NetValue} = 0.85 \times 19.2(1 - e^{-1/3}) - 14.60 = 4.6262 - 14.60 = \mathbf{-9.9738} \implies$ **`DeferUntil(07:00)`**.
+3. **2:30 AM critical outage `SystemAlert` (`V = 30.0`, `p = 0.95`, `tau = 600 s`) under the exact same 2:30 AM cost (`14.60`):**
+   - $\text{DelayLoss}(30.0,\, 600,\, 600) = 30.0(1 - e^{-1}) \approx 18.9636$.
+   - $\text{NetValue} = 0.95 \times 18.9636 - 14.60 = 18.0154 - 14.60 = \mathbf{+3.4154} \implies$ **`WakeNow`**.
+
+*(All three cases verified in [`tests/invariants.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-wake/tests/invariants.rs).)*
+
+</details>
+
+<details>
+<summary>Practice it yourself</summary>
+
+Suppose the 2:30 AM room has a warm prompt cache (`warm_cache = true`, discount `0.5`) AND `wakes_this_hour = 0`. Does a routine `DirectMessage` from a colleague (`V = 5.0, p = 0.55, tau = 1800 s`) break through quiet hours?
+
+<details>
+<summary>Reveal answer &amp; intuition</summary>
+
+**No.** Even with `warm_cache_discount = 0.5`, $\text{WakeCost} = 14.60 - 0.50 = 14.10$, while the message's expected benefit is only $0.55 \times 5.0(1 - e^{-1/3}) \approx 0.7795$. It joins the `07:00` morning digest bucket with $\text{NetValue} \approx -13.32$.
+
+</details>
+
+</details>
+
+---
+
+## 3. Leaky Integrate-and-Fire Burst Coalescing
+
+People rarely write one self-contained prompt in chat—they send `"hey"`, `"quick thought"`, `"about the queue"`, `"can we look?"` across ninety seconds. Following **Lapicque's (1907)** *Leaky Integrate-and-Fire (LIF)* neuron model and **Tabuada (2007)** / **Åström & Bernhardsson (2002)** (*Event-Triggered Control*), each `(ScopeId, TargetId)` integrates incoming benefits into a decaying membrane potential $U(t)$:
+
+$$
+U(t_i) = U(t_{i-1}) \cdot \exp\!\left(-\frac{t_i - t_{i-1}}{\tau_{\text{leak}}}\right) + p_{\text{eff},i} \cdot \text{DelayLoss}_i
+$$
+
+When $U(t_i) \ge \text{WakeCost} + \theta_{\text{eff}}$, the bucket fires **once**, consumes all buffered signals into a single `WakeLease`, and pays `WakeCost` once instead of $N$ times. Meanwhile, a `900 s` (`15 min`) max-wait ceiling ensures incomplete short bursts still flush cleanly unless they decay below `min_coalesce_value`.
+
+```mermaid
+flowchart LR
+  IN["Fragment i arrives<br/>benefit = p * DelayLoss"] --> DECAY["Leak previous U:<br/>U * exp(-dt / tau_leak)"]
+  DECAY --> ADD["Integrate: U_new = U_decayed + benefit"]
+  ADD --> CHECK{"U_new >= WakeCost + theta_eff?"}
+  CHECK -->|"No, wait < 900s"| BUF["Return Coalesce(n, U_new)"]
+  CHECK -->|"Yes (threshold crossed)"| FIRE["Emit 1 WakeLease for all n signals"]
+  BUF -.->|"poll_due(now >= max_wait_at)"| FLOOR{"Decayed U >= min_coalesce?"}
+  FLOOR -->|"Yes"| FIRE
+  FLOOR -->|"No (solitary noise leaked out)"| SILENT["Expire quietly"]
+```
+
+<details>
+<summary>Worked example (step by step)</summary>
+
+Four non-VIP colleague messages arrive at **12:00 PM** spaced **30 seconds** apart ($\tau_{\text{leak}} = 1800\text{ s}$, daytime threshold $= 2.7111$). Each message yields $b = 0.55 \times 5.0(1 - e^{-600/1800}) \approx \mathbf{0.7795}$, and each 30-second decay factor is $e^{-30/1800} \approx 0.98347$:
+
+1. **12:00:00 (`msg-1`):** $U_1 = 0.7795 < 2.7111 \implies$ **`Coalesce`** (`n = 1`).
+2. **12:00:30 (`msg-2`):** $U_2 = 0.7795(0.98347) + 0.7795 = \mathbf{1.5462} < 2.7111 \implies$ **`Coalesce`** (`n = 2`).
+3. **12:01:00 (`msg-3`):** $U_3 = 1.5462(0.98347) + 0.7795 = \mathbf{2.3002} < 2.7111 \implies$ **`Coalesce`** (`n = 3`).
+4. **12:01:30 (`msg-4`):** $U_4 = 2.3002(0.98347) + 0.7795 = \mathbf{3.0417} \ge 2.7111 \implies$ **`WakeNow`** (`net_value = 3.0417 - 2.7111 = +0.3306`) minting **one lease covering all 4 messages**.
+
+*(Exact sequence verified in [`tests/invariants.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-wake/tests/invariants.rs).)*
+
+</details>
+
+<details>
+<summary>Practice it yourself</summary>
+
+What happens if those exact same two messages (`msg-1`, `msg-2`) arrive and the sender then stops typing completely for 15 minutes? Does `msg-1 + msg-2` wait forever inside the bucket?
+
+<details>
+<summary>Reveal answer &amp; intuition</summary>
+
+**No.** At $t = 12{:}15{:}00$ (`max_wait_at = opened_at + 900 s`), calling `poll_due` checks the decayed potential: $U_2 \cdot e^{-870/1800} = 1.5462 \times 0.6167 \approx 0.9536 \ge 0.50$, so `poll_due` flushes one consolidated lease containing both messages. By contrast, a solitary weak noisy tick decays below `0.50` over 15 minutes and drops quietly without waking.
+
+</details>
+
+</details>
+
+---
+
+## 4. Online `NO_REPLY` Feedback Calibration & Asymmetric Loss
+
+Static thresholds rot quickly: one background timer cries wolf until agents keep returning `NO_REPLY`, while another rare channel is genuine every time. `bunyan-wake` treats each `(ScopeId, SourceKey)` action rate as a Beta-Bernoulli posterior and adapts thresholds asymmetrically ($\lambda_{\text{FN}} = 5.0 \gg \lambda_{\text{FP}} = 1.0$, $\eta = 0.25$):
+
+$$
+p = \frac{\alpha_0 + \text{acted}}{\alpha_0 + \beta_0 + \text{acted} + \text{no\_reply}} \in (0, 1)
+$$
+
+$$
+\theta \leftarrow \begin{cases}
+\theta + \eta\,\lambda_{\text{FP}} = \theta + 0.25 & \text{on } \texttt{AckNoReply} \\
+\theta - \eta\,\lambda_{\text{FN}} = \theta - 1.25 & \text{on } \texttt{AckMissedUrgency}
+\end{cases}
+$$
+
+To guarantee historical false alarms can never silence an actual crisis, any signal with $V \ge V_{\text{floor}} = 15.0$ enforces the **minimum-stakes safety floor**:
+
+$$
+p_{\text{eff}} = \max(p,\, 0.50), \qquad \theta_{\text{eff}} = \min(\theta,\, 0) \qquad \forall\, V \ge 15.0
+$$
+
+```mermaid
+flowchart LR
+  LEASE["WakeLease Completed"] --> OUT{"WakeOutcome"}
+  OUT -->|"AckActed"| ACT["acted += 1 (p increases)"]
+  OUT -->|"AckNoReply"| FP["no_reply += 1<br/>theta += 0.25"]
+  OUT -->|"AckMissedUrgency"| FN["missed_urgency += 1<br/>theta -= 1.25 (5x faster!)"]
+  ACT --> FLOOR["Apply Safety Floor<br/>if V >= 15.0"]
+  FP --> FLOOR
+  FN --> FLOOR
+  FLOOR --> VOC["Next Signal VoC Evaluation"]
+```
+
+<details>
+<summary>Worked example (step by step)</summary>
+
+Trace a noisy `ScheduledTimer` source `"timer:inbox-poller"` starting at $\text{Beta}(2, 2)$ ($\theta = 0.00$, $p = \frac{2}{4} = \mathbf{0.50}$):
+
+1. **After 1 `AckNoReply`:** $p = \frac{2}{2 + 2 + 0 + 1} = \mathbf{0.40}$, $\theta = \mathbf{+0.25}$. Already too low for immediate daytime wakes ($0.40 \times 5.8390 = 2.3356 < 2.7111 + 0.25$).
+2. **After 6 `AckNoReply`s:** $p = \frac{2}{4 + 6} = \mathbf{0.20}$, $\theta = 6(0.25) = \mathbf{+1.50}$.
+3. **After 8 `AckNoReply`s:** $p = \frac{2}{4 + 8} = \frac{1}{6} \approx \mathbf{0.1667}$, $\theta = 8(0.25) = \mathbf{+2.00}$.
+4. **One reported `AckMissedUrgency` arrives:** $\Delta\theta = -0.25 \times 5.0 = \mathbf{-1.25}$, dropping $\theta$ immediately from $+2.00$ to $\mathbf{+0.75}$ (recovering the equivalent of five false alarms in one step!).
+5. **High-stakes `RevisionInvalidation` ($V = 21.0 \ge 15.0$) arrives from the same source:** Safety floor triggers (`safety_floor_applied = true`), forcing $p_{\text{eff}} = \mathbf{0.50}$ and $\theta_{\text{eff}} = \mathbf{0.00}$.
+
+*(Verified in [`tests/invariants.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-wake/tests/invariants.rs).)*
+
+</details>
+
+<details>
+<summary>Practice it yourself</summary>
+
+Why is $\alpha_0 = 2, \beta_0 = 2$ used instead of raw MLE $\frac{\text{acted}}{\text{acted} + \text{no\_reply}}$?
+
+<details>
+<summary>Reveal answer &amp; intuition</summary>
+
+Under unsmoothed MLE, a single early `NO_REPLY` on signal #1 would yield $p = 0 / 1 = 0.0$, locking the source permanently to zero expected delay loss on its second event. Conjugate Beta shrinkage keeps $p \in (0, 1)$ forever while weighting early cold-start outcomes gently.
+
+</details>
+
+</details>
+
+---
+
+## 5. Durable Leased At-Least-Once Delivery
+
+Firing an in-process callback loses urgent alerts when a worker OOM-kills mid-turn; naively re-queuing duplicates outbound messages. `bunyan-wake` isolates **decision** from **execution** using explicit [`WakeLease`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-wake/src/lease.rs) state transitions, TTL fencing, and deterministic [`IdempotencyKey`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-wake/src/lease.rs)s derived from `(scope, target, sorted signal_ids)`:
+
+```mermaid
+flowchart LR
+  P["Pending (attempt = 0)"] -->|"claim_lease(now, ttl)"| C["Claimed (attempt += 1, expires_at)"]
+  C -->|"commit_outcome(at < expires_at)"| DONE["Completed (AckActed / AckNoReply / AckMissedUrgency)"]
+  C -->|"commit_outcome(at >= expires_at)"| ERR["Err(LeaseExpired) — stale worker fenced"]
+  C -->|"reclaim_expired(now >= expires_at)"| P
+```
+
+<details>
+<summary>Worked example (step by step)</summary>
+
+1. At **21:00:00Z**, a `SystemAlert` mints `lease-0007` with `idempotency_key = idem:ops-day:agent:main:1:9b136ef85b99d61d` (`status = Pending`).
+2. Worker A calls `claim_lease(..., ttl = 300s)` $\implies$ `attempt = 1`, `expires_at = 21:05:00Z`, then hangs.
+3. At **21:06:00Z**, Worker A stalls no more and tries `commit_outcome(..., 21:06:00Z)` $\implies$ rejected with **`Err(Store(LeaseExpired))`** so a zombie worker cannot corrupt state after TTL expiry.
+4. Supervisor calls `reclaim_expired(..., 21:06:00Z)` $\implies$ returns `lease-0007` to `Pending` while preserving its exact `idempotency_key`.
+5. Worker B calls `claim_lease(..., 21:06:05Z)` $\implies$ **`attempt = 2`** with the **identical `idempotency_key`**, executes safely, and commits `AckActed`.
+
+*(Verified in [`tests/invariants.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-wake/tests/invariants.rs) and across SQLite restarts in [`tests/mcp_server.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-wake/tests/mcp_server.rs).)*
+
+</details>
+
+<details>
+<summary>Practice it yourself</summary>
+
+Two workers race to call `claim_lease` on the same `Pending` lease before its TTL expires. What enforces mutual exclusion, and why does `derive_idempotency_key` sort `signal_ids`?
+
+<details>
+<summary>Reveal answer &amp; intuition</summary>
+
+The first `claim_lease` transitions status from `Pending` to `Claimed` inside one SQLite transaction (or exclusive store handle); the second worker receives `Err(LeaseNotClaimable)`. Sorting `signal_ids` ensures that re-constructing or replaying the same batch always yields the exact same `idempotency_key` regardless of signal ordering.
+
+</details>
+
+</details>
+
+---
+
+## 6. Runnable 24-Hour Walkthrough
+
+Run the self-contained 24-hour multi-channel simulation (`crates/bunyan-wake/examples/walkthrough.rs`):
+
+```bash
+cargo run -p bunyan-wake --example walkthrough
+```
+
+Captured output:
+
+```text
+========================================================================
+  bunyan-wake :: 24-Hour Salience Cascade & Value-of-Computation Tour
+========================================================================
+
+[02:30] VIP DM (quiet hours) -> DeferUntil { at: Timestamp(1796454000), net_value_now: -9.973790988564241, wake_cost_now: 14.6, reason: "quiet-hours surcharge exceeds expected delay loss" }
+[07:00] poll_due flushed 1 deferred lease(s): lease-0001 (signals=1)
+[09:00] Bulk newsletter -> Drop { reason: "bulk/unsubscribe header" }
+
+[10:15] VIP pre-demo DM (V=28.80, calibrated p=0.88) -> WakeNow { net_value: 4.473119353706773, expected_benefit: 7.184230464817884, wake_cost: 2.7111111111111112, coalesced_signals: 1 }
+[2026-12-05T12:00:00Z] Colleague fragment 'sig-1200-1' -> Coalesce (n=1, U=0.7795 < 2.7111)
+[2026-12-05T12:00:30Z] Colleague fragment 'sig-1200-2' -> Coalesce (n=2, U=1.5462 < 2.7111)
+[2026-12-05T12:01:00Z] Colleague fragment 'sig-1200-3' -> Coalesce (n=3, U=2.3002 < 2.7111)
+[2026-12-05T12:01:30Z] Colleague fragment 'sig-1200-4' -> WakeNow! Fired 1 lease (lease-0003) for 4 signals (U=3.0417 >= 2.7111)
+
+[15:00] Unknown billing email (tier=Tier1Classifier, V=17.60, tau=1800s) -> WakeNow { net_value: 1.779032929400067, expected_benefit: 4.490144040511178, wake_cost: 2.7111111111111112, coalesced_signals: 1 }
+[16:00] Unchanged timer poll -> Drop { reason: "unchanged timer poll" }
+[16:05] Changed timer poll #1 (p=0.50) -> WakeNow { net_value: 0.20838617469333665, expected_benefit: 2.919497285804448, wake_cost: 2.7111111111111112, coalesced_signals: 1 }
+[16:06] Agent returned NO_REPLY -> calibrated p=0.4000, theta_offset=+0.25
+[16:35] Changed timer poll #2 (p=0.4000, offset=+0.25) -> Coalesce { bucket_window_secs: 900, buffered_signals: 1, accumulated_benefit: 2.3355978286435586, wake_threshold: 2.9611111111111112 }
+[16:50] Max-wait flushed lease-0006 -> another NO_REPLY dropped p=0.3333, theta_offset=+0.50
+[18:00] Reported AckMissedUrgency -> asymmetric recovery pulled theta_offset to -0.75
+
+[21:00] Worker A claimed lease-0007 (attempt=1, idempotency_key=idem:ops-day:agent:main:1:9b136ef85b99d61d, expires_at=2026-12-05T21:05:00Z)
+[21:06] Late commit from stalled Worker A -> Err(Store(LeaseExpired { scope: ScopeId("ops-day"), lease_id: LeaseId("lease-0007"), expired_at: Timestamp(1796504700), attempted_at: Timestamp(1796504760) }))
+[21:06] Worker B reclaimed & completed lease-0007 (attempt=2, same_idempotency_key=true, outcome=AckActed)
+```
+
+---
+
+## 7. Feature-Gated SQLite, MCP Server, & Agent Plugin
+
+Following Bunyan's one-folder-per-pillar layout, every adapter lives inside `crates/bunyan-wake/` behind explicit Cargo feature flags:
+
+| Feature Flag | Contents | External Deps |
+| --- | --- | --- |
+| `default = []` | Pure zero-I/O core + `InMemoryWakeStore` | `serde`, `thiserror` only |
+| `sqlite` | `SqliteWakeStore` (`src/sqlite.rs`): WAL journaling, foreign keys, `schema_migrations`, `(scope, ...)` isolation | `rusqlite` (`bundled`), `serde_json` |
+| `mcp` | `sqlite` + `bunyan-wake-mcp` stdio JSON-RPC 2.0 server (`--db`, `--scope`, 6 tools) + Claude Code / Codex [`plugin/`](https://github.com/aboudzein/bunyan/tree/main/crates/bunyan-wake/plugin) | Same as `sqlite` |
+
+Exposed MCP tools: `wake_ingest_signal`, `wake_poll_due`, `wake_claim_lease`, `wake_commit_outcome`, `wake_reclaim_expired`, and `wake_source_stats`.
+
+---
+
+## 8. Established Theory vs. Engineering Trade-Offs & Where It Breaks
+
+Every Bunyan module documents both its formal foundations and where its assumptions fail in practice:
+
+- **Established theory:** Salience Network executive gating (*Menon & Uddin 2010*), Event-Triggered Control (*Tabuada 2007*; *Åström & Bernhardsson 2002*), Value of Computation metareasoning (*Russell & Wefald 1989/1991*; *Horvitz 1987/1989*), Leaky Integrate-and-Fire dynamics (*Lapicque 1907*), and conjugate Beta-Bernoulli calibration.
+- **Engineering choices:** Fixed utility weights `[0, 1.5, 5, 12, 30]`, quadratic congestion exponent `2`, `900 s` coalescing ceiling, and the `V >= 15.0` safety floor are pragmatic tuning defaults rather than universal physical constants.
+- **Where it breaks:**
+  1. **Cold start on brand-new sources:** Before closed-loop feedback arrives, a newly seen external sender relies on Tier 0/Tier 1 priors (`prior_strength = 4.0`). Unmarked bulk mail lacking `List-Unsubscribe` can still trigger initial wakes until `NO_REPLY` calibration pulls its posterior down.
+  2. **Unexpected urgency in casual channels:** If a source accumulates many `NO_REPLY` completions and then sends a subtle emergency *without* VIP/deadline/Tier-1 emergency cues, the damped source prior will coalesce or defer it unless Tier 1 inspects the text closely or an operator reports `AckMissedUrgency`.
+  3. **Silent false negatives:** `AckNoReply` arrives automatically every time an agent declines to act; `AckMissedUrgency` requires explicit human or audit feedback (`record_missed_urgency`). Without an audit feedback path, calibration drifts monotonically quieter—making the minimum-stakes safety floor essential.
+  4. **`SourceKey` aliasing:** Collapsing distinct senders under one generic `"email"` key causes noisy mailing lists to depress genuine billing alerts. Always assign granular `SourceKey` identities.
+
+---
+
+## Read the Code in Order
+
+Start at file 1 and read straight down to file 7:
+
+| Order | Module | What to read for |
+| --- | --- | --- |
+| 1 | [`src/signal.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-wake/src/signal.rs) | `ScopeId`, `TargetId`, `SourceKey`, `ChannelKind`, `CategoryDistribution`, `KnownContext`, `Timestamp` |
+| 2 | [`src/cascade.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-wake/src/cascade.rs) | Tier 0 `< 1 ms` rules, deadline multiplier, `urgency_to_tau_secs`, `SignalClassifier` port |
+| 3 | [`src/voc.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-wake/src/voc.rs) | Pure `delay_loss`, `wake_cost`, `net_value`, `RuntimeState`, `WakeDecision` |
+| 4 | [`src/bucket.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-wake/src/bucket.rs) | Leaky Integrate-and-Fire `PendingBucket`, burst integration, quiet-hours deferral |
+| 5 | [`src/calibrate.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-wake/src/calibrate.rs) | Beta-Bernoulli `SourceStats`, asymmetric FN/FP updates, safety floor |
+| 6 | [`src/lease.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-wake/src/lease.rs) | Durable `WakeLease`, order-independent `IdempotencyKey`, `WakeOutcome` |
+| 7 | [`src/store.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-wake/src/store.rs) & [`src/engine.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-wake/src/engine.rs) | `WakeStore` hexagonal port, `InMemoryWakeStore`, and `WakeEngine` façade |
+| — | [`src/sqlite.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-wake/src/sqlite.rs) | Feature-gated `SqliteWakeStore` (WAL, foreign keys, `schema_migrations`) |
+| — | [`src/bin/bunyan-wake-mcp.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-wake/src/bin/bunyan-wake-mcp.rs) | Feature-gated stdio JSON-RPC 2.0 MCP server (`6` tools) |
+| — | [`docs/CONCEPTS.md`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-wake/docs/CONCEPTS.md) | Citations, established theory vs. heuristics, and honest failure boundaries |
+| — | [`docs/ADR-0001`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-wake/docs/ADR-0001-wake-architecture.md) | Architectural Decision Record & accepted trade-offs |
+| — | [`tests/invariants.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-wake/tests/invariants.rs) | Mathematical invariant tests & verified article worked examples |

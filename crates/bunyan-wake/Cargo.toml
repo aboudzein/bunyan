@@ -1,0 +1,34 @@
+[package]
+name = "bunyan-wake"
+description = "Zero-I/O 3-tier salience cascade, Value of Computation gating, leaky integrate-and-fire coalescing, online NO_REPLY calibration, and durable wake leases."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+publish.workspace = true
+
+[features]
+default = []
+sqlite = ["dep:rusqlite", "dep:serde_json"]
+mcp = ["sqlite"]
+
+[dependencies]
+rusqlite = { version = "0.39", features = ["bundled"], optional = true }
+serde.workspace = true
+serde_json = { workspace = true, optional = true }
+thiserror.workspace = true
+
+[[bin]]
+name = "bunyan-wake-mcp"
+path = "src/bin/bunyan-wake-mcp.rs"
+required-features = ["mcp"]
+
+[[test]]
+name = "mcp_server"
+required-features = ["mcp"]
+
+[lints]
+workspace = true
