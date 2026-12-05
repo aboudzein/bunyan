@@ -1,0 +1,611 @@
+---
+title: "bunyan-compact: Zero-I/O Context Compaction & KV-Cache Stratification"
+crateName: "bunyan-compact"
+description: "Inside bunyan-compact: observation masking, epistemic pruning, information-bottleneck knapsack selection, 4-layer KV-cache economics, and lossless MemGPT disk paging."
+date: 2026-12-05
+status: "live"
+repoPath: "crates/bunyan-compact"
+---
+
+`bunyan-compact` is the third pillar in Bunyan. While [`bunyan-mnemonic`](../mnemonic/) schedules **human concept memory** for reconstruction near forgetting and [`bunyan-revision`](../revision/) reconciles **mutable world beliefs**, `bunyan-compact` manages the **bounded working memory of long-horizon coding agents**—deciding what stays inside the active prompt window, what gets paged out to lossless disk pointers, when to prune invalidated beliefs, and when to break a bloated session into a fresh KV-cache checkpoint.
+
+Everything inside [`crates/bunyan-compact`](https://github.com/aboudzein/bunyan/tree/main/crates/bunyan-compact) compiles as a pure zero-I/O Rust domain core (`default = []`) with Cargo feature-gated SQLite persistence (`sqlite`), a 6-tool stdio JSON-RPC 2.0 server (`mcp`), and Claude Code / Codex plugin instructions.
+
+---
+
+## 1. The Physics of Failure: Context Rot & Attention U-Curves
+
+Most context-window engineering starts from the wrong bottleneck: **hard token limits**. Frontier models advertise 200k–1M token windows, yet agent solve rates quietly fall apart long before hitting those ceilings. Two empirical findings explain why:
+
+1. **Context Rot (Chroma Research, 2025):** Across 18 evaluated models, reasoning accuracy degraded non-monotonically as context grew—driven primarily by **semantic distractors** rather than raw token length alone. Topically similar passages from superseded design attempts, outdated tool outputs, or contradicted assumptions actively compete for attention against the current truth.
+2. **Lost in the Middle (Liu et al., 2023 / TACL 2024):** Transformer attention follows a **U-shaped retrieval curve**. Facts placed near the **head** (primacy) and **tail** (recency) of a prompt are retrieved reliably; details buried deep inside a messy middle of verbose stack traces and test dumps suffer severe recall drop-off.
+
+Blind *"summarize every 50 turns with an LLM"* scripts fail on all three counts:
+
+- **They erase crisp constraints** (exact thresholds, negative rules, exit codes, schema invariants) while inventing smooth prose drift.
+- **They keep contradicting claims alive** because outdated decisions share almost identical keywords and embeddings with new decisions.
+- **They shred prompt prefix KV caches** whenever they rewrite early text, forcing the model provider to re-compute and re-bill up to hundreds of thousands of tokens at cache-write prices.
+
+```mermaid
+flowchart TD
+  RAW["Raw Session Log (Turns 0..N, ~120k tok)"] --> STGA["Stage A: Deterministic Masking & Epistemic Pruning"]
+  STGA -->|"Superseded / Retracted / StaleDependent -> E = 0.0"| PRUNE["Hard Eviction + DiskPointer"]
+  STGA -->|"Aged ToolOutput -> Compact Stub"| MASK["Lossless DiskPointer Stub"]
+  STGA -->|"Surviving Active & Contested Items"| STGB["Stage B: KeepScore Breakdown & Modified Greedy 0/1 Knapsack"]
+  STGB -->|"Hard Budget B Enforced"| CKPT["4-Layer Stratified Checkpoint (Frozen -> Warm -> Working -> WakePacket)"]
+  PRUNE --> IDX["Lossless DiskPointer Index (SHA-256 Verified)"]
+  MASK --> IDX
+  STGB -->|"Budget Evictions"| IDX
+  IDX -.->|"Live page_in on demand"| CKPT
+```
+
+---
+
+## 2. The Honest Claude CLI & Agent SDK Constraint
+
+Any honest context compaction engine has to be clear about **where the host boundary sits**. When you drive a coding agent through an external session runner (for example `claude --resume` or a managed Agent SDK thread), your compaction library does **not** control the internal token buffer between turns arbitrarily:
+
+| Surface | Inside Active `--resume` Turn | What `bunyan-compact` CAN Control |
+| --- | --- | --- |
+| **Historical middle turns** | Opaque inside provider/CLI session transcript; editing them mid-stream invalidates the upstream KV prefix anyway | Replace aged bulky tool outputs **at the MCP / tool return boundary** before they enter the context log |
+| **System rules & invariants** | Must stay byte-identical from Turn 0 | Freeze Layer 0 via `--append-system-prompt` (never inject timestamps, counters, or fluctuating status at top) |
+| **Dynamic per-turn state** | Mutating early blocks busts every downstream cached token | Isolate volatile cues strictly inside **Layer 3 (`WakePacket`)** at the tail of new turns |
+| **Belief reversals & context rot** | Semantic history inside `--resume` preserves superseded assumptions | Trigger a **Cold-Reset Checkpoint** (`--resume` break -> fresh session seeded with `Checkpoint::render_markdown()`) once `evaluate_trigger` detects TTL expiry, epistemic shock, or break-even $K^*$ |
+
+Treating `--resume` continuity as sacred—until economics or epistemic staleness explicitly invert—prevents both silent context rot and catastrophic cache-miss bills.
+
+---
+
+## 3. Stage A: Observation Masking & Epistemic Pruning
+
+### Observation Masking vs. Perplexity Token Dropping
+
+In *The Complexity Trap: Simple Observation Masking Is as Efficient as LLM Summarization for Agent Context Management* (JetBrains Research & TU Munich, NeurIPS 2025), researchers discovered that multi-turn software-engineering context bloat comes overwhelmingly from **tool observations** (`ToolOutput`: test logs, build traces, `grep` dumps), not user or assistant reasoning turns. Simply replacing `ToolOutput` items older than a sliding observation window $W$ with compact disk placeholders achieved **50–57% cost reduction** while matching or outperforming lossy LLM summaries—with **zero extra inference calls**.
+
+Contrast this with **LLMLingua** (Jiang et al., 2023), which deletes low-perplexity tokens across prose using a secondary small language model. While effective on natural-language RAG paragraphs, perplexity pruning is hazardous in code and operational manifests where single tokens like `!=`, `<=`, `not`, port numbers, or flag prefixes alter execution meaning completely. `bunyan-compact` therefore never drops words inside a line; Stage A operates cleanly at item granularity and keeps raw bytes untouched on disk.
+
+Define the Stage A **Observation Masking Retention Yield** $R_{\text{mask}}$ over a context sequence $H$ of total tokens $T_{\text{before}}$:
+
+$$
+\Delta_{\text{mask}} = \sum_{x \in \mathcal{M}(H, W)} \bigl(\text{tok}(x) - \text{tok}(\text{stub}(x))\bigr), \qquad
+R_{\text{mask}} = \frac{\Delta_{\text{mask}} + \Delta_{\text{epistemic}}}{T_{\text{before}}}
+$$
+
+where $\mathcal{M}(H, W)$ selects every unmasked `ToolOutput` satisfying $\text{turn}(x) \lt t_{\text{now}} - W$ and $\text{tok}(x) \ge \text{min\_mask\_tokens}$. Stage A guarantees exact conservation:
+
+$$
+T_{\text{after}} + \Delta_{\text{mask}} + \Delta_{\text{epistemic}} = T_{\text{before}}
+$$
+
+<details>
+<summary>Worked example (step by step)</summary>
+
+Consider an engineering session at **`current_turn = 20`** containing **`24,000` total tokens** across eight items, using observation window **`W = 10` turns** (protecting turns $\ge 20 - 10 = 10$) and calibrated stub length **`88` tokens**:
+
+| Item ID | Turn | Kind | Raw Tokens | Eligible ($\text{turn} \lt 10$)? | Surviving Tokens |
+| --- | --- | --- | --- | --- | --- |
+| `sys` | 0 | `SystemRule` | 600 | No (structural rule) | 600 |
+| `con` | 1 | `Constraint` | 200 | No (constraint) | 200 |
+| `log-t2` | 2 | `ToolOutput` | 4,200 | **Yes** ($2 \lt 10$) | 88 |
+| `log-t5` | 5 | `ToolOutput` | 3,800 | **Yes** ($5 \lt 10$) | 88 |
+| `log-t8` | 8 | `ToolOutput` | 7,200 | **Yes** ($8 \lt 10$) | 88 |
+| `ast-t11` | 11 | `AssistantTurn` | 1,200 | No (`AssistantTurn`) | 1,200 |
+| `log-t16` | 16 | `ToolOutput` | 2,800 | No ($16 \ge 10$) | 2,800 |
+| `usr-t19` | 19 | `UserTurn` | 4,000 | No (`UserTurn`) | 4,000 |
+
+Step-by-step arithmetic:
+
+$$
+\begin{aligned}
+\Delta_{\text{mask}} &= (4{,}200 - 88) + (3{,}800 - 88) + (7{,}200 - 88) = 4{,}112 + 3{,}712 + 7{,}112 = 14{,}936\text{ tokens} \\
+T_{\text{after}} &= 24{,}000 - 14{,}936 = 9{,}064\text{ tokens} \\
+R_{\text{mask}} &= \frac{14{,}936}{24{,}000} = 0.622333\dots \approx \mathbf{62.23\%}
+\end{aligned}
+$$
+
+Three lossless SHA-256 `DiskPointer`s keep `log-t2`, `log-t5`, and `log-t8` recoverable via `page_in` whenever needed. *(Verified by `article_example_1_observation_masking_yield` in [`tests/invariants.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-compact/tests/invariants.rs).)*
+
+</details>
+
+<details>
+<summary>Practice it yourself</summary>
+
+Using the exact same 8-item `24,000`-token session at `current_turn = 20` and `88`-token stubs, suppose the engineer widens the observation window to **`W = 12` turns**. Which `ToolOutput` items get masked, what is `tokens_after`, and what is the new yield ratio?
+
+<details>
+<summary>Reveal answer &amp; intuition</summary>
+
+The window cutoff drops from $20 - 10 = 10$ down to $20 - 12 = \mathbf{8}$. Because eligibility requires strict inequality $\text{turn}(x) \lt 8$, **`log-t8` (at Turn 8) is now protected inside the observation window**, alongside `log-t16`!
+
+Only `log-t2` and `log-t5` are masked:
+
+$$
+\Delta_{\text{mask}} = (4{,}200 - 88) + (3{,}800 - 88) = 7{,}824\text{ tokens}
+$$
+
+$$
+T_{\text{after}} = 24{,}000 - 7{,}824 = \mathbf{16{,}176\text{ tokens}}, \qquad R_{\text{mask}} = \frac{7{,}824}{24{,}000} = \mathbf{32.60\%}
+$$
+
+*(Also verified directly in `article_example_1_observation_masking_yield`.)*
+
+</details>
+
+</details>
+
+---
+
+### Epistemic Validity vs. Semantic Relevance (How `bunyan-revision` Powers `bunyan-compact`)
+
+Why do RAG filters and vector embeddings still pollute compacted contexts after an architectural reversal?
+
+Consider a concrete mid-session reversal:
+
+- On **Turn 3**, the agent commits `dec-alpha`: *"Route primary inference traffic through Provider-Alpha v2 SDK."*
+- On **Turn 5**, it runs a 5,000-token benchmark (`obs-alpha-bench`) tied to `claim:provider`.
+- On **Turn 22**, SLA testing reveals `Provider-Alpha` exceeds latency bounds, so the session reverses to **`Provider-Beta REST v3`** (`dec-beta`).
+
+To a **semantic similarity** ranker or embedding index, `dec-alpha` and the 5,000-token `obs-alpha-bench` look **maximally relevant** to the current prompt (*"migrate provider inference routing"*): they contain the exact domain terminology, latency targets, and endpoint payloads! Yet feeding `obs-alpha-bench` into Turn 23 turns it into a textbook **Context Rot distractor**.
+
+`bunyan-compact` solves this cleanly **without tight Cargo dependency coupling**. Each [`ContextItem`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-compact/src/item.rs) carries optional `linked_claims: Vec<ClaimRef>` and an explicit [`EpistemicState`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-compact/src/item.rs). When [`bunyan-revision`](../revision/) emits an AGM supersession or Doyle TMS `InvalidationEvent`, the host simply calls `mark_epistemic`:
+
+| `EpistemicState` | Epistemic Multiplier $E(x)$ | Stage A &amp; Stage B Behavior |
+| --- | --- | --- |
+| `Active` / `Unclassified` | `1.0` | Normal retention competition |
+| `Contested` | **`1.2`** (+ pinned) | **Never pruned**—stays prominently surfaced in `open_conflicts` until adjudicated |
+| `Superseded { by }` | **`0.0`** | Deterministic hard eviction in Stage A to lossless `DiskPointer` |
+| `Retracted` | **`0.0`** | Deterministic hard eviction in Stage A to lossless `DiskPointer` |
+| `StaleDependent { invalidated_claim }` | **`0.0`** | Deterministic hard eviction in Stage A to lossless `DiskPointer` |
+
+Zero outdated truths survive into the next prompt window, yet every single invalidated log remains auditably recoverable via `page_in`.
+
+---
+
+## 4. Stage B: Information-Bottleneck Scoring & Budgeted Knapsack
+
+In Tishby, Pereira, & Bialek (1999), the **Information Bottleneck (IB)** frames compression of history $H$ into representation $Z$ for downstream target $Y$ as maximizing task-relevant mutual information subject to complexity:
+
+$$
+\mathcal{L}_{\text{IB}} = I(Z; Y) - \beta \, I(H; Z)
+$$
+
+*Context Compaction Theory* (2026) sharpens this into two distinct regimes:
+
+- **Selection Game:** Select a subset $S \subseteq H$ maximizing utility under a strict token budget $B$—preserving exact symbols, tolerances, constraints, and numbers verbatim.
+- **Generation Game:** Synthesize free-form prose summaries, trading exact precision for shorter natural language.
+
+`bunyan-compact` plays the **Selection Game first** using an interpretable, zero-magic utility decomposition [`KeepScoreBreakdown`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-compact/src/score.rs):
+
+$$
+\begin{aligned}
+V(x) &= E(x) \cdot R(x, T_{\text{active}}) \cdot W(\text{kind}(x)) \cdot D(\Delta t, x) \cdot G(g(x)) \\
+\rho(x) &= \frac{V(x)}{\max(\text{tok}(x),\, 1)}
+\end{aligned}
+$$
+
+Each factor has an explicit engineering meaning:
+
+- **Epistemic Validity $E(x)$:** `0.0` (superseded/retracted/stale), `1.0` (active/unclassified), `1.2` (`Contested`).
+- **Task Relevance $R(x, T_{\text{active}})$:** `0.70 + 0.30 * (overlap / |linked_tasks|)` when overlapping active tasks (`1.00` on full match), `0.40` if unlinked, `0.20` if linked exclusively to inactive tasks.
+- **Structural Kind Weight $W(\text{kind}(x))$:** `SystemRule = 3.0`, `Constraint = 2.5`, `Decision = 2.2`, `TaskState = 2.0`, `Fact = 1.6`, `UserTurn = 1.2`, `AssistantTurn / Summary = 1.0`, `ToolCall = 0.7`, `ToolOutput = 0.5`.
+- **Recency Decay $D(\Delta t, x)$:** Exponential half-life $2^{-(t_{\text{now}} - \text{turn}(x))/h}$ ($h = 12$ turns default), **floored at `0.75`** whenever `kind.is_structural()` (`SystemRule`, `Constraint`, `Decision`) or `epistemic.is_contested()` so Turn-1 invariants never fade into silence.
+- **Generation Anti-Drift Penalty $G(g(x))$:** $2^{-\max(g(x) - 1,\, 0)}$ (`1.0` for raw items `g = 0` and first-gen summaries `g = 1`, penalizing multi-generation derivatives exponentially).
+
+<details>
+<summary>Worked example (step by step)</summary>
+
+Evaluate four candidate items at **`current_turn = 25`**, half-life **`h = 12`**, trailing pin window **`last_k = 4`** (turns 22..25), and active task **`T_active = ["migrate-beta"]`**:
+
+1. **Item A (`Constraint`, Turn 1, `40 tok`, `Active`, linked `migrate-beta`):**
+   - $E=1.0,\ R=1.0,\ W=2.5$
+   - Raw decay $2^{-(25-1)/12} = 2^{-2} = 0.25$, floored by structural invariant to $D = \max(0.25, 0.75) = \mathbf{0.75}$
+   - $V(A) = 1.0 \times 1.0 \times 2.5 \times 0.75 \times 1.0 = \mathbf{1.875}$
+   - $\rho(A) = \frac{1.875}{40} = \mathbf{0.046875}$
+
+2. **Item B (`ToolOutput`, Turn 25, `2,000 tok`, `Active`, linked `migrate-beta`):**
+   - $E=1.0,\ R=1.0,\ W=0.5,\ D = 2^0 = 1.0,\ G=1.0$
+   - $V(B) = \mathbf{0.500}$
+   - $\rho(B) = \frac{0.500}{2{,}000} = \mathbf{0.00025}$
+   - Even though Item B arrived **this very turn**, the crisp Turn-1 constraint beats the noisy log in value-per-token density by:
+     $$\frac{\rho(A)}{\rho(B)} = \frac{0.046875}{0.00025} = \mathbf{187.5\times}$$
+
+3. **Item C (`Decision`, Turn 24, `120 tok`, `Superseded { by: "dec-beta" }`):**
+   - Even inside the `last_k = 4` recent window, $E = \mathbf{0.0}$ cancels pinning and yields $V(C) = \mathbf{0.0}$ $\implies$ hard evicted.
+
+4. **Item D (`Decision`, Turn 13, `60 tok`, `Contested`, linked `migrate-beta`):**
+   - $E = \mathbf{1.2},\ R = 1.0,\ W = 2.2,\ D = \max(2^{-12/12}, 0.75) = \mathbf{0.75},\ G = 1.0$
+   - $V(D) = 1.2 \times 1.0 \times 2.2 \times 0.75 \times 1.0 = \mathbf{1.98}$, $\rho(D) = \frac{1.98}{60} = \mathbf{0.033}$, and pinned as `ContestedBelief`.
+
+*(Verified by `article_example_2_epistemic_vs_semantic_and_keep_score` in [`tests/invariants.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-compact/tests/invariants.rs).)*
+
+</details>
+
+<details>
+<summary>Practice it yourself</summary>
+
+At **`current_turn = 25`** (`h = 12`, `last_k = 4`, `active_tasks = ["migrate-beta"]`), compute $V(x)$ and $\rho(x)$ for a **`120`-token `UserTurn`** recorded at **Turn 13** with `EpistemicState::Active` and **no linked tasks** (`linked_tasks = []`). Remember to check whether the `0.75` structural floor applies!
+
+<details>
+<summary>Reveal answer &amp; intuition</summary>
+
+A `UserTurn` is **not** a structural invariant (`kind.is_structural() == false`) and is **not** `Contested`, so the `0.75` floor does **not** apply!
+
+- $E(x) = 1.0$ (`Active`)
+- $R(x) = \mathbf{0.40}$ (`unlinked_task_relevance`)
+- $W(\text{UserTurn}) = \mathbf{1.2}$
+- $D(12, \text{UserTurn}) = 2^{-(25 - 13)/12} = 2^{-1} = \mathbf{0.50}$
+- $G(0) = 1.0$
+
+$$
+V(x) = 1.0 \times 0.40 \times 1.2 \times 0.50 \times 1.0 = \mathbf{0.24}, \qquad
+\rho(x) = \frac{0.24}{120} = \mathbf{0.0020\text{ utility/token}}
+$$
+
+*(Also verified in `article_example_2_epistemic_vs_semantic_and_keep_score`.)*
+
+</details>
+
+</details>
+
+### Budgeted 0/1 Knapsack & The Modified Greedy Safeguard
+
+Once `PinReason` items (`SystemRule > ContestedBelief > ExplicitPin > RecentTurnWindow`) reserve capacity first within hard budget $B$ (and overflow into `dropped_pinned` if pins themselves exceed $B$), Stage B solves the remaining budget $B_{\text{rem}} = B - B_{\text{pinned}}$ as a **0/1 Knapsack**:
+
+$$
+\max_{S \subseteq \mathcal{C}} \sum_{x \in S} V(x)
+\quad\text{subject to}\quad
+\sum_{x \in S} \text{tok}(x) \le B_{\text{rem}}
+$$
+
+Why not plain density-greedy sorting by $\rho(x)$ alone? Because a tiny dense filler can block a large high-value item that fills almost the whole remaining budget, giving an arbitrarily bad ratio vs. optimal! Following Martello & Toth (1990), [`select_under_budget`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-compact/src/score.rs) executes **Modified Density-Greedy**:
+
+$$
+S_{\text{chosen}} = \arg\max_{S \in \{S_{\text{greedy}},\, \{x_{\text{best}}\}\}} \sum_{x \in S} V(x)
+$$
+
+comparing the density-greedy packing $S_{\text{greedy}}$ against the single highest-utility feasible item $\{x_{\text{best}}\}$—guaranteeing **$V(S_{\text{chosen}}) \ge \frac{1}{2}\,\text{OPT}$** in $O(n \log n)$ time even at 100k+ token budgets.
+
+<details>
+<summary>Worked example (step by step)</summary>
+
+**Part A — Multi-item packing under $B = 100$ (`10` tok pinned `pin`, $B_{\text{rem}} = 90$):**
+
+At Turn 25 (`last_k = 0`, active task `"ship"`):
+
+- `k1` (`Constraint`, `30 tok`): $V = 2.50$, $\rho = 0.08333$
+- `k2` (`Fact`, `25 tok`): $V = 1.60$, $\rho = 0.06400$
+- `k3` (`UserTurn`, `45 tok`): $V = 1.20$, $\rho = 0.02667$
+
+Greedy takes `k1` ($30$), then `k2` ($30+25=55 \le 90$); adding `k3` ($55+45=100 > 90$) overflows, so $S_{\text{greedy}} = \{k_1, k_2\}$ achieves $V = \mathbf{4.10}$ in **`65` total tokens** (including the `10`-token pin), beating $\{x_{\text{best}}\} = \{k_1\}$ ($2.50$).
+
+**Part B — The Modified Greedy Trap ($B_{\text{rem}} = 90$, `last_k = 0`):**
+
+- `tiny` (`ToolOutput`, Turn 1, unlinked, `2 tok`): $V = 1.0 \times 0.40 \times 0.5 \times 0.25 = \mathbf{0.05}$, $\rho = 0.05 / 2 = \mathbf{0.025}$
+- `anchor` (`TaskState`, Turn 25, active task, `90 tok`): $V = 1.0 \times 1.0 \times 2.0 \times 1.0 = \mathbf{2.00}$, $\rho = 2.00 / 90 = \mathbf{0.02222}$
+
+Naive density-greedy sorts $\rho(\text{tiny}) = 0.025 \gt \rho(\text{anchor}) = 0.02222$, picks `tiny` (`2 tok`), leaves `88 < 90` tokens remaining, blocks `anchor`, and scores only **`0.05`**. **Modified Greedy** checks `{anchor}` ($V = \mathbf{2.00}$), evicts `tiny`, and captures **$40.0\times$ higher utility**.
+
+*(Verified by `article_example_3_ib_knapsack_and_modified_greedy` in [`tests/invariants.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-compact/tests/invariants.rs).)*
+
+</details>
+
+<details>
+<summary>Practice it yourself</summary>
+
+Modified Greedy guarantees at least $\frac{1}{2}\,\text{OPT}$, not exact DP optimality. Suppose $B_{\text{rem}} = 100$ and three unpinned candidates offer `(10 tok, V = 0.20)`, `(45 tok, V = 0.72)`, and `(55 tok, V = 0.77)`. What does Modified Greedy pick vs. exact 0/1 Knapsack?
+
+<details>
+<summary>Reveal answer &amp; intuition</summary>
+
+Compute densities first:
+
+- Item 1 (`10 tok`, `0.20`): $\rho = 0.020$
+- Item 2 (`45 tok`, `0.72`): $\rho = 0.016$
+- Item 3 (`55 tok`, `0.77`): $\rho = 0.014$
+
+- **Modified Greedy** adds Item 1 (`10`), then Item 2 (`10 + 45 = 55`), cannot fit Item 3 (`55 + 55 = 110 > 100`), scoring **$0.20 + 0.72 = \mathbf{0.92}$** (beating single best `{Item 3} = 0.77`).
+- **Exact DP** pairs `{Item 2, Item 3}` (`45 + 55 = 100`), achieving **$0.72 + 0.77 = \mathbf{1.49}$**.
+
+Notice the invariant holds: $0.92 / 1.49 \approx 0.617 \ge 0.50$! Because token budgets reach tens of thousands of tokens, $O(n \log n)$ Modified Greedy avoids pseudo-polynomial $O(n B)$ DP latency while capping worst-case slack cleanly.
+
+</details>
+
+</details>
+
+---
+
+## 5. 4-Layer Stability Stratification & KV-Cache Economics
+
+Provider KV caches match prompts **strictly byte-for-byte from token 0**. A single edited digit, timestamp, or re-sorted diagnostic near the top of a prompt invalidates every token after it—forcing an expensive cache-write recomputation across the entire prefix.
+
+`bunyan-compact` enforces a strict four-layer order from prefix root (`Frozen`) down to dynamic tail (`WakePacket`), verifying layer boundaries with an inline, zero-dependency **FIPS 180-4 SHA-256** accumulator (`PrefixFingerprint`):
+
+```mermaid
+flowchart LR
+  L0["Layer 0: Frozen (SystemRule & Schemas)"] -->|"H0 = SHA256(L0)"| L1["Layer 1: Warm (Constraints, Decisions, Facts)"]
+  L1 -->|"H1 = SHA256(L0 || L1)"| L2["Layer 2: Working (Append-Only Turns & Masked Stubs)"]
+  L2 -->|"H2 = SHA256(L0 || L1 || L2)"| L3["Layer 3: WakePacket (Dynamic Per-Turn Cue)"]
+  L3 -->|"H3 = Full Hash (Mutates Every Turn)"| END["Prefix Hit = L0 + L1 + L2 Preserved!"]
+```
+
+Changing **only** Layer 3 (`WakePacket`) preserves `frozen_hash`, `frozen_warm_hash`, and `frozen_warm_working_hash` bit-for-bit across turns.
+
+### Exact Three-Strategy Cost Equations & Cold-Reset Break-Even $K^*$
+
+Let base uncached input cost be $r_{\text{in}}$ (`$3.00/M` default), cache write rate $r_{\text{write}} = 1.25\,r_{\text{in}}$ (`$3.75/M`), cached read rate $r_{\text{read}} = 0.10\,r_{\text{in}}$ (`$0.30/M`), and write-to-read ratio $\alpha = r_{\text{write}} / r_{\text{read}} = \mathbf{12.5}$.
+
+Over $K$ remaining turns, with current prompt size $T_{\text{curr}}$, compacted checkpoint size $T_{\text{comp}}$, per-turn growth $d$, and tail wake cue $w$, every strategy carries the exact same total token mass $k \cdot (T_{\text{base}} + w) + \frac{k(k+1)}{2}d$:
+
+$$
+\begin{aligned}
+C_{\text{broken}}(K) &= r_{\text{write}} \Bigl[ K(T_{\text{curr}} + w) + \frac{K(K+1)}{2}d \Bigr] \\
+C_{\text{stratified, warm}}(K) &= r_{\text{read}} \Bigl[ K\,T_{\text{curr}} + \frac{(K-1)K}{2}d \Bigr] + r_{\text{write}}\bigl[K(d + w)\bigr] \\
+C_{\text{reset}}(K) &= r_{\text{read}} \Bigl[ (K-1)T_{\text{comp}} + \frac{(K-1)K}{2}d \Bigr] + r_{\text{write}}\bigl[T_{\text{comp}} + K(d + w)\bigr]
+\end{aligned}
+$$
+
+Setting $C_{\text{reset}}(K) \lt C_{\text{stratified, warm}}(K)$ cancels identical $d$ and $w$ terms and isolates the exact **analytical Cold-Reset Break-Even Horizon $K^*$**:
+
+$$
+T_{\text{comp}}(r_{\text{write}} - r_{\text{read}}) \lt K \,(T_{\text{curr}} - T_{\text{comp}}) \, r_{\text{read}}
+\quad\Longrightarrow\quad
+K^* = \frac{(\alpha - 1) \, T_{\text{comp}}}{T_{\text{curr}} - T_{\text{comp}}}
+$$
+
+```mermaid
+flowchart TD
+  START["evaluate_trigger() at Turn / Tool Boundary"] --> TTL{"Cache TTL Expired (>= 300s) & Compaction Saves >= 25%?"}
+  TTL -- "Yes (Cold Reset is Free!)" --> RESET["ColdResetCheckpoint"]
+  TTL -- "No (Cache Warm)" --> ROT{"Prompt >= 96k Hard Limit OR Epistemic Shock >= 1k tok?"}
+  ROT -- "Yes" --> RESET
+  ROT -- "No" --> BREAKEVEN{"Remaining Turns K > K* & Saves >= 5% USD?"}
+  BREAKEVEN -- "Yes" --> RESET
+  BREAKEVEN -- "No" --> MASKCHK{"Maskable ToolOutput >= 1,500 tok?"}
+  MASKCHK -- "Yes" --> MASK["MaskInPlace (MCP / Boundary Stubs)"]
+  MASKCHK -- "No" --> WARM["ResumeWarm (Keep --resume Prefix)"]
+```
+
+<details>
+<summary>Worked example (step by step)</summary>
+
+Using default pricing (`$3.00/M` base $\implies$ $r_{\text{write}} =$ `$3.75/M`, $r_{\text{read}} =$ `$0.30/M`, $\alpha = 12.5$, TTL $= 300\text{s}$):
+
+- **Case A — Bloated Session (`T_curr = 120,000`, `T_comp = 4,000`):**
+  $$K^* = \frac{(12.5 - 1) \times 4{,}000}{120{,}000 - 4{,}000} = \frac{46{,}000}{116{,}000} \approx \mathbf{0.40\text{ turns}}$$
+  A cold reset pays for itself on **the very first turn**.
+
+- **Case B — Moderate Session (`T_curr = 40,000`, `T_comp = 12,000`, $d = 0, w = 0$, warm `idle = 60s`):**
+  $$K^* = \frac{11.5 \times 12{,}000}{40{,}000 - 12{,}000} = \frac{138{,}000}{28{,}000} \approx \mathbf{4.93\text{ turns}}$$
+  - If **$K = 3 \lt K^*$**: `StratifiedWarm` costs $3 \times 40\text{k} \times 0.30\text{ USD/M} =$ **`$0.0360`**, beating `ColdReset` ($12\text{k} \times 3.75\text{ USD/M} + 2 \times 12\text{k} \times 0.30\text{ USD/M} = 0.0450 + 0.0072 =$ **`$0.0522`**) $\implies$ **`ResumeWarm`**.
+  - If **$K = 8 \gt K^*$**: `StratifiedWarm` costs $8 \times 40\text{k} \times 0.30\text{ USD/M} =$ **`$0.0960`**, whereas `ColdReset` costs $0.0450\text{ USD} + 7 \times 12\text{k} \times 0.30\text{ USD/M} =$ **`$0.0702`** $\implies$ **`ColdResetCheckpoint`**!
+
+- **Case C — Full 10-Turn Session Comparison (`T_curr = 60,000`, `T_comp = 6,000`, $K=10, d=1{,}000, w=200$, warm `idle = 60s`):**
+  - **`BrokenPrefix`:** writes $10(60{,}000 + 200) + 55(1{,}000) = 657{,}000$ tok at `$3.75/M` = **`$2.46375`**.
+  - **`StratifiedWarm`:** reads $10(60{,}000) + 45(1{,}000) = 645{,}000$ tok (`$0.19350`) + writes $10(1{,}200) = 12{,}000$ tok (`$0.04500`) = **`$0.23850`** (**$10.33\times$** cheaper than `BrokenPrefix`).
+  - **`ColdReset`:** reads $9(6{,}000) + 45(1{,}000) = 99{,}000$ tok (`$0.02970`) + writes $6{,}000 + 10(1{,}200) = 18{,}000$ tok (`$0.06750`) = **`$0.09720`** (**$25.35\times$** cheaper than `BrokenPrefix`, **$2.45\times$** cheaper than `StratifiedWarm`).
+
+*(Verified by `article_example_4_kv_cache_breakeven_and_strategies` in [`tests/invariants.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-compact/tests/invariants.rs).)*
+
+</details>
+
+<details>
+<summary>Practice it yourself</summary>
+
+Return to **Case B** (`T_curr = 40,000`, `T_comp = 12,000`, $d=0, w=0$) with only **`K = 3` remaining turns** ($3 \lt K^* = 4.93$). Earlier, when cache was warm (`idle = 60s`), `ResumeWarm` (`$0.0360`) beat `ColdReset` (`$0.0522`). Now suppose the engineer grabbed coffee for **6 minutes (`idle_secs = 360 >= 300s`)**, expiring the provider KV-cache TTL. What do both options cost now, and what does `evaluate_trigger` recommend?
+
+<details>
+<summary>Reveal answer &amp; intuition</summary>
+
+Once the 300-second TTL expires, Turn 1 on `--resume` misses the cache anyway and pays a full cold write on all `40,000` tokens!
+
+- **`Stratified (TTL expired)`:** Turn 1 write $40\text{k} \times 3.75\text{ USD/M} =$ `$0.1500`, plus Turns 2–3 cached reads $2 \times 40\text{k} \times 0.30\text{ USD/M} =$ `$0.0240` $\implies$ **`$0.1740`**.
+- **`ColdReset`:** unchanged at **`$0.0522`**.
+- **Savings:** $0.1740 - 0.0522 = \mathbf{0.1218\text{ USD}}$ (**`70.0%` cost cut**)!
+
+Because the cold write penalty is sunk either way after a TTL expiration, **`ColdResetCheckpoint` becomes strictly dominant even for short horizons**. `evaluate_trigger` flips automatically from `ResumeWarm` to `ColdResetCheckpoint`. *(Also verified in `article_example_4_kv_cache_breakeven_and_strategies`.)*
+
+</details>
+
+</details>
+
+---
+
+## 6. MemGPT OS Virtual Context Paging & Anti-Drift Checkpoints
+
+Inspired by **MemGPT** (Packer et al., 2023), `bunyan-compact` treats the prompt window like **OS RAM** and the persistent `CompactStore` (in-memory or SQLite) as **OS Disk**:
+
+```mermaid
+flowchart LR
+  RAM["Active Prompt Window (OS RAM, Budget <= B)"]
+  ENG["CompactEngine (MMU / Page Table Manager)"]
+  DISK["CompactStore / SQLite (OS Disk: Unmodified Raw Items + DiskPointers)"]
+
+  RAM -->|"Masking / Budget Eviction -> Compact Stubs"| ENG
+  ENG -->|"Writes DiskPointer + SHA-256 Digest"| DISK
+  DISK -->|"page_in(scope, pointer_id) + SHA-256 Verify"| ENG
+  ENG -->|"Swap Raw Item Back into Working Layer"| RAM
+```
+
+Notice a crucial architectural property: **eviction is non-destructive**. Every `[masked: N tokens, ref ptr:...]` stub or `[Evicted Disk Pointer Index]` entry in `Checkpoint::render_markdown()` points back to raw, unmodified bytes stored in `context_items` with its expected hex SHA-256 checksum. Calling `engine.page_in(&scope, &pointer_id)` restores the full trace and returns `integrity_verified: true`.
+
+### Data Processing Inequality & Stopping Summary Drift
+
+Why does `bunyan-compact` compile checkpoints structurally from persistent items—and strictly refuse to summarize prior summaries?
+
+Repeated lossy prose summarization forms a Markov chain $H \to Z_1 \to Z_2 \to \dots \to Z_g$. By the **Data Processing Inequality** (Cover & Thomas, 2006):
+
+$$
+I(H; Y) \ge I(Z_1; Y) \ge I(Z_2; Y) \ge \dots \ge I(Z_g; Y)
+$$
+
+Information lost at generation $k$ can **never** be recovered at generation $k + 1$. Worse, feeding $Z_1$ into a fresh LLM prompt compounds semantic rounding errors while silently stripping edge constraints, exact error codes, and claim provenance. `bunyan-compact` eliminates recursive telephone drift cleanly:
+
+1. [`compile_checkpoint`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-compact/src/checkpoint.rs) partitions surviving structured items directly by layer (`system_rules`, `active_constraints`, `open_conflicts`, `active_tasks`, `recent_turns`, `wake_packet`) plus the lossless `evicted_pointers` directory—requiring **zero prose summarization** by default.
+2. Whenever a host supplies an optional [`Summarizer`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-compact/src/checkpoint.rs) implementation (or uses the deterministic zero-I/O `DeterministicExtractiveSummarizer`), [`validate_anti_drift`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-compact/src/checkpoint.rs) enforces **`summary_generation == 0 && kind != ItemKind::Summary`**, rejecting any summary-of-summary input with `CheckpointError::RecursiveSummaryDrift`.
+
+<details>
+<summary>Worked example (step by step)</summary>
+
+Model a toy multiplicative constraint-fidelity decay where each recursive prose re-summarization step retains $85\%$ of crisp numeric/edge constraints ($\eta = 0.85$ per generation):
+
+$$
+\text{Fidelity}(g) = 0.85^g \quad\Longrightarrow\quad \text{Fidelity}(5) = 0.85^5 = 0.443705\dots \approx \mathbf{44.4\%}
+$$
+
+After just five recursive compaction rounds across a 150-turn engineering task, **more than half** of the session's edge constraints have eroded or blurred into generic advice.
+
+In contrast, `bunyan-compact` checks `summary_generation`:
+- Passing an existing `ItemKind::Summary` (`summary_generation = 1`) into `compile_checkpoint_with_summarizer` immediately fails fast with **`CheckpointError::RecursiveSummaryDrift { generation: 1 }`** instead of compounding loss.
+- Compiling raw items (`summary_generation = 0`) produces a fresh **`generation: 1`** `SummaryDraft` pinned explicitly via `source_item_ids`, while all structural constraints live directly in `active_constraints` at **$100\%$ verbatim fidelity**.
+
+*(Verified by `article_example_5_anti_drift_generation_bound` in [`tests/invariants.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-compact/tests/invariants.rs).)*
+
+</details>
+
+<details>
+<summary>Practice it yourself</summary>
+
+Suppose a long session undergoes **two** cold-reset checkpoints (`generation = 1` at Turn 20, `generation = 2` at Turn 40) using `compact_with_summarizer`. Why does `Checkpoint` still maintain `generation = 2` cleanly without triggering `RecursiveSummaryDrift`?
+
+<details>
+<summary>Reveal answer &amp; intuition</summary>
+
+`Checkpoint.generation` counts **checkpoint epochs** (`1, 2, ...`), whereas `ContextItem.summary_generation` tracks **item prose-summarization depth**. During Turn 40 compaction, `CompactEngine` filters raw evicted items (`summary_generation == 0 && kind != ItemKind::Summary`) directly out of the persistent raw store—never feeding the Turn-20 summary back into the summarizer! Each checkpoint's optional prose digest stays anchored directly at **`summary_generation == 1`** over fresh raw evidence.
+
+</details>
+
+</details>
+
+---
+
+## 7. Runnable 40-Turn Provider-Reversal Walkthrough
+
+Run the self-contained simulation ([`crates/bunyan-compact/examples/walkthrough.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-compact/examples/walkthrough.rs)) to watch a 40-turn `Provider-Alpha` $\to$ `Provider-Beta` migration unfold from `120,000` tokens down to `3,969`:
+
+```bash
+cargo run -p bunyan-compact --example walkthrough
+```
+
+Captured output:
+
+```text
+========================================================================
+  bunyan-compact :: 40-Turn Provider-Reversal Compaction Walkthrough
+========================================================================
+
+[Turn 40 Trigger Evaluation]
+  Action          : ColdResetCheckpoint
+  Cache warm?     : true
+  Break-even K*   : 0.40 turns
+  Epistemic dirty : 5270 tok
+  Maskable logs    : 108511 tok
+
+[Compaction Receipt]
+  Tokens before        :  120000
+  Tokens after         :    3969
+  Reduction ratio      :  96.69%
+  Epistemically pruned : 3 items (5270 tok — 0 stale distractors remain)
+  Observation masked   : 16 items (108511 tok reclaimed)
+  Knapsack evicted     : 5 items
+  Open Contested kept  : 1 item(s)
+  Disk pointers saved  : 24
+
+[4-Layer KV-Cache Stability Check (Turn 40 -> Turn 41)]
+  Layer 0..2 hash equal? : true
+  Prefix cache hit       : 3889 / 3969 tok
+
+[10-Turn Projected KV-Cache Cost Table (d=1,000 tok/turn, idle=60s)]
+  Strategy               | Cached Read | Written Tok |   Total USD
+  -----------------------+-------------+-------------+------------
+  BrokenPrefix           |           0 |     1255800 | $  4.70925
+  StratifiedWarm (--res) |     1245000 |       10800 | $  0.41400
+  ColdReset (checkpoint) |       80721 |       14769 | $  0.07960
+  Cold-Reset savings     : $0.33440 vs. StratifiedWarm ($4.62965 vs. BrokenPrefix)
+
+[Live MemGPT page_in Recovery]
+  Pointer ID         : ptr:gateway-ops:migration-run-40:obs-alpha-bench
+  SHA-256 verified?  : true
+  Restored tokens    : 5000
+  Restored payload   : "Provider-Alpha 32-worker load test: p50=74ms p99=240ms throughput=810 req/s (FAILS 180ms SLA)."
+```
+
+---
+
+## 8. Feature-Gated SQLite, MCP Server, & Agent Plugin
+
+Following Bunyan's one-folder-per-pillar rule, all persistence and protocol layers live inside `crates/bunyan-compact/` behind Cargo features:
+
+| Feature Flag | Contents | External Dependencies |
+| --- | --- | --- |
+| `default = []` | Pure zero-I/O domain core + `InMemoryCompactStore` | `serde`, `thiserror` only (pure-Rust SHA-256 included) |
+| `sqlite` | `SqliteCompactStore` (`src/sqlite.rs`): WAL journaling, foreign keys, `schema_migrations`, `(scope, id)` multi-tenant isolation | `rusqlite` (`bundled`), `serde_json` |
+| `mcp` | `sqlite` + `bunyan-compact-mcp` stdio JSON-RPC 2.0 server (`--db`, `--scope`, 6 tools) + Claude Code / Codex plugin ([`plugin/`](https://github.com/aboudzein/bunyan/tree/main/crates/bunyan-compact/plugin)) | Same as `sqlite` |
+
+Exposed MCP tools: `compact_append_item`, `compact_mark_epistemic`, `compact_evaluate_trigger`, `compact_run`, `compact_page_in`, and `compact_estimate_cache_cost`.
+
+<details>
+<summary>Claude Code &amp; Codex quick setup</summary>
+
+1. Build the MCP binary from the repository root:
+
+```bash
+cargo build --release -p bunyan-compact --features mcp
+```
+
+2. Register in **Claude Code**:
+
+```bash
+claude mcp add --transport stdio bunyan-compact \
+  --env BUNYAN_COMPACT_DB="$HOME/.bunyan/compact.db" \
+  --env BUNYAN_COMPACT_SCOPE="default" \
+  -- /path/to/bunyan/target/release/bunyan-compact-mcp
+```
+
+3. Or register in **Codex** (`~/.codex/config.toml`):
+
+```toml
+[mcp_servers.bunyan_compact]
+command = "/path/to/bunyan/target/release/bunyan-compact-mcp"
+args = ["--db", "/home/<user>/.bunyan/compact.db", "--scope", "default"]
+```
+
+Copy [`crates/bunyan-compact/plugin/SKILL.md`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-compact/plugin/SKILL.md) into `.claude/skills/bunyan-compact/SKILL.md` (or `~/.codex/skills/bunyan-compact/SKILL.md`) so agents mark epistemic reversals, honor Layer 0–3 ordering, check TTL triggers, and call `compact_page_in` automatically.
+
+</details>
+
+---
+
+## 9. Established Theory vs. Engineering Heuristics — & Where It Breaks
+
+Every research crate explicitly records where formal proofs stop and heuristics begin:
+
+- **Established science:** *Context Rot* (Chroma, 2025), *Lost in the Middle* (Liu et al., 2023/2024), *The Complexity Trap* Observation Masking (JetBrains Research / TUM, NeurIPS 2025), Information Bottleneck (Tishby, Pereira, & Bialek, 1999), Data Processing Inequality (Cover & Thomas, 2006), *Context Compaction Theory* Selection vs. Generation (2026), Virtual Context Paging (MemGPT, Packer et al., 2023), Modified Density-Greedy $\frac{1}{2}$-OPT Knapsack (Martello & Toth, 1990), and exact prefix/KV-cache pricing arithmetic.
+- **Engineering heuristics:** Default `observation_window_turns = 10`, `half_life_turns = 12`, `structural_recency_floor = 0.75`, `contested_boost = 1.2`, discrete `kind_weight` priors, and `chars.div_ceil(4)` token estimation fallback.
+- **Where the model breaks:**
+  1. **Unmarked belief reversals:** If upstream systems never transition obsolete claims to `Superseded` or `StaleDependent` (for instance via `bunyan-revision`), Stage A retains both items as `Active`.
+  2. **Pin-budget saturation:** Placing more than `target_token_budget` tokens into `SystemRule`, `Contested`, `pinned`, or `last_k_turns` forces lower-tier pins into `dropped_pinned` so the strict hard budget bound holds.
+  3. **In-session `--resume` opacity:** An external CLI wrapper cannot edit middle turns inside a live remote thread without invalidating prefix hashes; `MaskInPlace` applies only at boundaries you own (MCP results, SDK harnesses), while `ColdResetCheckpoint` manages session boundaries.
+  4. **Approximate token counts:** Minified JSON, dense identifiers, or non-Latin scripts deviate from 4 chars/token; override `.with_tokens(n)` with exact tokenizer output whenever budgets are tight.
+  5. **Near-duplicate prose turns:** Two rephrased conversational turns without shared claim IDs are scored independently rather than merged semantically.
+
+---
+
+## 10. File-by-File Reading Tour
+
+Start at file 1 and read straight down to file 7:
+
+| Order | Module | What to read for |
+| --- | --- | --- |
+| 1 | [`src/item.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-compact/src/item.rs) | `ScopeId`, `SessionId`, `ItemId`, `ItemKind`, `CacheLayer`, `EpistemicState`, `DiskPointer`, UTC `Timestamp` |
+| 2 | [`src/mask.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-compact/src/mask.rs) | Stage A deterministic Observation Masking + Epistemic Pruning with token conservation |
+| 3 | [`src/score.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-compact/src/score.rs) | `KeepScoreBreakdown` (`E * R * W * D * G`) + Modified Density-Greedy 0/1 Knapsack |
+| 4 | [`src/cache.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-compact/src/cache.rs) | `StratifiedPrompt`, pure FIPS 180-4 `sha256_hex`, `evaluate_trigger`, 3-strategy USD cache cost math |
+| 5 | [`src/checkpoint.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-compact/src/checkpoint.rs) | Anti-drift `Checkpoint` compiler, `validate_anti_drift`, `DeterministicExtractiveSummarizer` |
+| 6 | [`src/store.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-compact/src/store.rs) | `CompactStore` hexagonal port and deterministic `InMemoryCompactStore` |
+| 7 | [`src/engine.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-compact/src/engine.rs) | `CompactEngine<S>` façade emitting `CompactionReceipt` & SHA-256 verified `page_in` |
+| — | [`src/sqlite.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-compact/src/sqlite.rs) | Feature-gated `SqliteCompactStore` (WAL, FKs, `schema_migrations`, `(scope, id)` isolation) |
+| — | [`src/bin/bunyan-compact-mcp.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-compact/src/bin/bunyan-compact-mcp.rs) | Feature-gated stdio JSON-RPC 2.0 MCP server (`6` tools) |
+| — | [`docs/CONCEPTS.md`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-compact/docs/CONCEPTS.md) | Full citations, established science vs. heuristics, failure limits |
+| — | [`docs/ADR-0001`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-compact/docs/ADR-0001-compact-architecture.md) | Architectural Decision Record & trade-offs |
+| — | [`tests/invariants.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-compact/tests/invariants.rs) | Mathematical invariant tests & exact assertions for every worked example above |
+| — | [`examples/walkthrough.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-compact/examples/walkthrough.rs) | 40-turn provider-reversal simulation & KV-cache cost table |
