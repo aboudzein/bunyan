@@ -295,6 +295,7 @@ fn bitemporal_replay_distinguishes_historical_succession_retroactive_correction_
     );
 }
 
+#[expect(clippy::too_many_lines)]
 #[test]
 fn tms_cascade_handles_multi_hop_dags_cycles_and_idempotent_outbox_receipts() {
     let scope = ScopeId::new("tms");

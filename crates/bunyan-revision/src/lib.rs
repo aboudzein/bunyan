@@ -50,7 +50,7 @@
 //!
 //! Optional Cargo feature adapters (still inside this single crate folder):
 //!
-//! - `sqlite` (`src/sqlite.rs`) — Persistent ACID [`SqliteRevisionStore`] with
+//! - `sqlite` (`src/sqlite.rs`) — Persistent ACID `SqliteRevisionStore` with
 //!   WAL mode, foreign keys, `schema_migrations`, and an `invalidation_events`
 //!   Outbox table.
 //! - `mcp` (`src/bin/bunyan-revision-mcp.rs`) — Stdio JSON-RPC 2.0 MCP server
