@@ -1,0 +1,11 @@
+---
+import { SITE } from '../consts';
+---
+
+<footer class="site-footer">
+  <span>© {new Date().getFullYear()} {SITE.author} · MIT OR Apache-2.0</span>
+  <nav aria-label="Elsewhere">
+    <a href={SITE.github} rel="me">Source on GitHub</a>
+    <a href={SITE.blog} rel="me">aboudzein.github.io</a>
+  </nav>
+</footer>

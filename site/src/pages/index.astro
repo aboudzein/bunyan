@@ -1,0 +1,101 @@
+---
+import Base from '../layouts/Base.astro';
+import { SITE, withBase } from '../consts';
+import { getCollection } from 'astro:content';
+
+const liveModules = await getCollection('modules');
+
+const plannedModules = [
+  {
+    crateName: 'bunyan-revision',
+    description:
+      'Belief revision, confidence decay, and structured contradiction handling for claims that evolve over time.',
+  },
+  {
+    crateName: 'bunyan-provenance',
+    description:
+      'Claim lineage, excerpt grounding, and verifiable citation graphs connecting assertions back to primary sources.',
+  },
+];
+---
+
+<Base>
+  <section class="intro">
+    <h1>
+      <span>Bunyan</span>
+      <span class="arabic-heading" lang="ar" dir="rtl">بُنيان</span>
+    </h1>
+    <div class="epigraph">
+      <p class="epigraph-ar" lang="ar" dir="rtl">البُنيان: البناء المُحكَم يُشدّ بعضه بعضاً</p>
+      <p class="epigraph-en">
+        <em>Bunyan</em> — a sound structure laid stone upon stone, where each course braces the next.
+      </p>
+    </div>
+    <p>
+      Bunyan is a public multi-crate Rust research workspace of standalone building blocks. Every crate is written to
+      be read from first principles—linear modules, inline mathematical derivations, honest failure boundaries, and
+      zero framework lock-in.
+    </p>
+    <p class="muted">
+      <a href={SITE.github}>GitHub repository</a> · <a href={withBase('/mnemonic/')}>Read the first module →</a>
+    </p>
+  </section>
+
+  <section>
+    <h2 class="section-title">Live modules</h2>
+    <ul class="module-list">
+      {
+        liveModules.map((mod) => (
+          <li class="module-card">
+            <div class="module-card-head">
+              <span class="module-name">{mod.data.crateName}</span>
+              <span class="badge">{mod.data.status}</span>
+            </div>
+            <p class="module-desc">{mod.data.description}</p>
+            <div class="module-links">
+              <a href={withBase(`/${mod.id}/`)}>Read explainer →</a>
+              <a href={`${SITE.github}/tree/main/${mod.data.repoPath}`}>Crate source</a>
+              <a href={`${SITE.github}/blob/main/${mod.data.repoPath}/examples/walkthrough.rs`}>Walkthrough</a>
+            </div>
+          </li>
+        ))
+      }
+    </ul>
+  </section>
+
+  <section>
+    <h2 class="section-title">Planned pillars</h2>
+    <ul class="module-list">
+      {
+        plannedModules.map((mod) => (
+          <li class="module-card">
+            <div class="module-card-head">
+              <span class="module-name">{mod.crateName}</span>
+              <span class="badge badge-planned">planned</span>
+            </div>
+            <p class="module-desc muted">{mod.description}</p>
+          </li>
+        ))
+      }
+    </ul>
+  </section>
+
+  <section>
+    <h2 class="section-title">How to read a Bunyan crate</h2>
+    <ol class="reading-steps">
+      <li>
+        Start with the visual module explainer here to build intuition for the math and boundaries.
+      </li>
+      <li>
+        Read <code>crates/&lt;name&gt;/docs/CONCEPTS.md</code> and <code>ADR-0001</code> for citations and trade-offs.
+      </li>
+      <li>
+        Follow the numbered file tour inside <code>crates/&lt;name&gt;/src/lib.rs</code> from primitives up to the
+        façade.
+      </li>
+      <li>
+        Run <code>cargo run -p &lt;crate&gt; --example walkthrough</code> and trace every state transition on stdout.
+      </li>
+    </ol>
+  </section>
+</Base>

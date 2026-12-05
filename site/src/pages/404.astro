@@ -1,0 +1,12 @@
+---
+import Base from '../layouts/Base.astro';
+import { withBase } from '../consts';
+---
+
+<Base title="Not found">
+  <section class="intro">
+    <h1>Page not found</h1>
+    <p class="muted">That path does not exist in this workspace.</p>
+    <p><a href={withBase('/')}>← Back to Bunyan modules</a></p>
+  </section>
+</Base>
