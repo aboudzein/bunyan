@@ -3,14 +3,11 @@ import Base from '../layouts/Base.astro';
 import { SITE, withBase } from '../consts';
 import { getCollection } from 'astro:content';
 
-const liveModules = await getCollection('modules');
+const liveModules = (await getCollection('modules')).sort((a, b) =>
+  a.data.crateName.localeCompare(b.data.crateName)
+);
 
 const plannedModules = [
-  {
-    crateName: 'bunyan-revision',
-    description:
-      'Belief revision, confidence decay, and structured contradiction handling for claims that evolve over time.',
-  },
   {
     crateName: 'bunyan-provenance',
     description:

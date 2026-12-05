@@ -27,13 +27,16 @@ Every live crate in this workspace follows the same reading path:
 - `bunyan-mnemonic` (`default`): pure FSRS-5 math, Zettelkasten graph, queue ranking, prompt ports, and `InMemoryStore`.
 - `bunyan-mnemonic` (`--features sqlite`): `SqliteStore` with bundled SQLite, WAL mode, versioned migrations, and multi-tenant isolation.
 - `bunyan-mnemonic` (`--features mcp`): `bunyan-mnemonic-mcp` stdio JSON-RPC 2.0 server + Claude Code / Codex `plugin/SKILL.md`.
+- `bunyan-revision` (`default`): pure bi-temporal AGM belief revision, epistemic entrenchment, Doyle TMS cascades, and `InMemoryRevisionStore`.
+- `bunyan-revision` (`--features sqlite`): `SqliteRevisionStore` with bundled SQLite, WAL mode, foreign keys, versioned migrations, and Outbox `invalidation_events`.
+- `bunyan-revision` (`--features mcp`): `bunyan-revision-mcp` stdio JSON-RPC 2.0 server (6 tools) + Claude Code / Codex `plugin/SKILL.md`.
 
 ## Modules
 
 | Crate | Status | Focus | Explainer |
 | --- | --- | --- | --- |
 | [`bunyan-mnemonic`](crates/bunyan-mnemonic) | **Live** | Human concept memory & active recall (FSRS-5 DSR + Zettelkasten graph + optional `sqlite` & `mcp` server) | [aboudzein.github.io/bunyan/mnemonic/](https://aboudzein.github.io/bunyan/mnemonic/) |
-| `bunyan-revision` | Planned | Belief revision, confidence decay, and structured contradiction handling | — |
+| [`bunyan-revision`](crates/bunyan-revision) | **Live** | Bi-temporal AGM belief revision, epistemic entrenchment, conflict handling, and Doyle TMS cascades (+ optional `sqlite` & `mcp` server) | [aboudzein.github.io/bunyan/revision/](https://aboudzein.github.io/bunyan/revision/) |
 | `bunyan-provenance` | Planned | Claim lineage, excerpt grounding, and verifiable citation graphs | — |
 
 ## Quickstart
@@ -47,6 +50,9 @@ cargo test --workspace --all-features
 
 # Run the 30-day learning simulation for bunyan-mnemonic
 cargo run -p bunyan-mnemonic --example walkthrough
+
+# Run the software-release belief revision simulation for bunyan-revision
+cargo run -p bunyan-revision --example walkthrough
 
 # Build local API documentation with zero missing-docs warnings
 cargo doc --workspace --all-features --no-deps --open

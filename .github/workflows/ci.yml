@@ -34,6 +34,7 @@ jobs:
           RUSTDOCFLAGS: -D warnings
         run: cargo doc --workspace --all-features --no-deps
       - run: cargo run -p bunyan-mnemonic --example walkthrough
+      - run: cargo run -p bunyan-revision --example walkthrough
 
   site:
     name: Astro Site Build
