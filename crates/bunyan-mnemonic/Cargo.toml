@@ -10,9 +10,25 @@ repository.workspace = true
 homepage.workspace = true
 publish.workspace = true
 
+[features]
+default = []
+sqlite = ["dep:rusqlite", "dep:serde_json"]
+mcp = ["sqlite"]
+
 [dependencies]
+rusqlite = { version = "0.39", features = ["bundled"], optional = true }
 serde.workspace = true
+serde_json = { workspace = true, optional = true }
 thiserror.workspace = true
+
+[[bin]]
+name = "bunyan-mnemonic-mcp"
+path = "src/bin/bunyan-mnemonic-mcp.rs"
+required-features = ["mcp"]
+
+[[test]]
+name = "mcp_server"
+required-features = ["mcp"]
 
 [lints]
 workspace = true

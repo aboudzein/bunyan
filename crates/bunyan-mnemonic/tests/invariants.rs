@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 
 use bunyan_mnemonic::fsrs::{
-    self, DEFAULT_WEIGHTS, MAX_DIFFICULTY, MAX_STABILITY, MIN_DIFFICULTY, MIN_STABILITY,
+    self, DEFAULT_WEIGHTS, FACTOR, MAX_DIFFICULTY, MAX_STABILITY, MIN_DIFFICULTY, MIN_STABILITY,
     MemoryState, Parameters, Rating,
 };
 use bunyan_mnemonic::graph::ConceptGraph;
@@ -523,4 +523,122 @@ fn engine_handles_prompts_distillation_and_monotonic_time() {
         .expect("distill succeeds");
     assert_eq!(distilled.len(), 1);
     assert!(distilled[0].where_it_breaks.is_some());
+}
+
+fn assert_curve_interval_and_initial(w: &[f64; 19]) {
+    // 1. Power Forgetting Curve R(t, S) & FACTOR = 19/81
+    assert!(approx_eq(FACTOR, 0.234_568, 1e-6));
+    assert!(approx_eq(fsrs::retrievability(10.0, 10.0), 0.900_000, 1e-6));
+    assert!(approx_eq(1.0 + FACTOR * 2.0, 1.469_136, 1e-6));
+    assert!(approx_eq(fsrs::retrievability(20.0, 10.0), 0.825_029, 1e-6));
+    assert!(approx_eq(1.0 + FACTOR * 4.0, 1.938_272, 1e-6));
+    assert!(approx_eq(fsrs::retrievability(40.0, 10.0), 0.718_278, 1e-6));
+    assert!(approx_eq(0.9_f64.powi(4), 0.656_100, 1e-6));
+
+    // 2. Next Interval I(r, S)
+    let i_85 = fsrs::next_interval(10.0, 0.85);
+    assert!(approx_eq(i_85, 16.374_067, 1e-6));
+    assert!(approx_eq(fsrs::retrievability(i_85, 10.0), 0.850_000, 1e-6));
+    let i_95 = fsrs::next_interval(10.0, 0.95);
+    assert!(approx_eq(i_95, 4.605_628, 1e-6));
+    assert!(approx_eq(i_85 / i_95, 3.555_2, 1e-4));
+
+    // 3. Initial Stability & Difficulty S_0(G), D_0(G)
+    assert!(approx_eq(
+        fsrs::initial_stability(Rating::Again, w),
+        0.402_55,
+        1e-5
+    ));
+    assert!(approx_eq(
+        fsrs::initial_difficulty(Rating::Again, w),
+        7.194_90,
+        1e-5
+    ));
+    assert!(approx_eq(
+        fsrs::initial_stability(Rating::Good, w),
+        3.173_00,
+        1e-5
+    ));
+    assert!(approx_eq(
+        fsrs::initial_difficulty(Rating::Good, w),
+        5.282_434,
+        1e-6
+    ));
+    assert!(approx_eq(
+        fsrs::initial_stability(Rating::Easy, w),
+        15.691_05,
+        1e-5
+    ));
+    assert!(approx_eq(
+        fsrs::initial_difficulty(Rating::Easy, w),
+        3.224_502,
+        1e-6
+    ));
+}
+
+#[test]
+fn article_worked_examples_and_practice_match_fsrs() {
+    let w = &DEFAULT_WEIGHTS;
+    assert_curve_interval_and_initial(w);
+
+    // 4. Stability After Recall S'_r & Desirable Difficulty (D = 5.0, S = 10.0)
+    let base = MemoryState {
+        difficulty: 5.0,
+        stability: 10.0,
+    };
+    let r_early = fsrs::retrievability(1.0, 10.0);
+    assert!(approx_eq(r_early, 0.988_474, 1e-6));
+    assert!(approx_eq(
+        fsrs::stability_after_recall(base, r_early, Rating::Good, w),
+        12.527_990,
+        1e-6
+    ));
+    assert!(approx_eq(
+        fsrs::stability_after_recall(base, 0.90, Rating::Good, w),
+        32.954_264,
+        1e-6
+    ));
+    let r_overdue = fsrs::retrievability(25.0, 10.0);
+    assert!(approx_eq(r_overdue, 0.793_946, 1e-6));
+    assert!(approx_eq(
+        fsrs::stability_after_recall(base, r_overdue, Rating::Good, w),
+        59.995_056,
+        1e-6
+    ));
+    assert!(approx_eq(
+        fsrs::stability_after_recall(base, 0.90, Rating::Hard, w),
+        15.313_912,
+        1e-6
+    ));
+    assert!(approx_eq(
+        fsrs::stability_after_recall(base, 0.90, Rating::Easy, w),
+        78.628_658,
+        1e-6
+    ));
+
+    // 5. Lapse Stability S'_f & Difficulty Mean Reversion D'
+    let lapse_state = MemoryState {
+        difficulty: 6.0,
+        stability: 20.0,
+    };
+    let r_lapse = fsrs::retrievability(25.0, 20.0);
+    assert!(approx_eq(r_lapse, 0.879_358, 1e-6));
+    let s_lapse = fsrs::stability_after_lapse(lapse_state, r_lapse, w);
+    assert!(approx_eq(s_lapse, 3.063_558, 1e-6));
+    assert!(approx_eq(s_lapse / w[0], 7.610_38, 1e-4));
+    assert!(approx_eq(
+        fsrs::next_difficulty(6.0, Rating::Again, w),
+        7.279_395,
+        1e-6
+    ));
+    assert!(approx_eq(
+        fsrs::next_difficulty(9.0, Rating::Again, w),
+        9.296_473,
+        1e-6
+    ));
+    assert!(approx_eq(
+        fsrs::next_difficulty(9.0, Rating::Easy, w),
+        8.811_912,
+        1e-6
+    ));
 }

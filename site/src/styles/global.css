@@ -382,6 +382,75 @@ h3 {
   margin: 1.5em 0;
 }
 
+/* Collapsed disclosures (worked math examples, self-practice checks, setup guides) */
+
+.prose details {
+  margin: 1rem 0;
+  padding: 0.7rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-soft);
+}
+
+.prose details > summary {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 0.95rem;
+  color: var(--text);
+  list-style: none;
+  user-select: none;
+}
+
+.prose details > summary::-webkit-details-marker {
+  display: none;
+}
+
+.prose details > summary::before {
+  content: '';
+  display: inline-block;
+  width: 0.48rem;
+  height: 0.48rem;
+  border-right: 2px solid var(--accent);
+  border-bottom: 2px solid var(--accent);
+  transform: rotate(-45deg);
+  transition: transform 0.16s ease;
+  flex-shrink: 0;
+}
+
+.prose details[open] > summary::before {
+  transform: rotate(45deg);
+}
+
+.prose details > summary:hover {
+  color: var(--accent);
+}
+
+.prose details[open] > summary {
+  margin-bottom: 0.75rem;
+  padding-bottom: 0.5rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.prose details > :last-child {
+  margin-bottom: 0;
+}
+
+.prose details details {
+  margin: 0.85rem 0 0.25rem;
+  padding: 0.65rem 0.95rem;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+}
+
+.prose details details > summary {
+  color: var(--accent);
+  font-size: 0.9rem;
+}
+
 /* Math */
 
 .katex-display {

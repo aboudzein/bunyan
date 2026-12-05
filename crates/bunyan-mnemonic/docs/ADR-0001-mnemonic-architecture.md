@@ -26,6 +26,15 @@ We chose canonical **FSRS-5** (`19` parameters, `DECAY = -0.5`, `FACTOR = 19/81`
 - **`ConceptDistiller` & `RecallEvaluator`:** Abstract LLM/NLP prompt generation and grading behind traits, paired with a zero-I/O `DeterministicPromptEngine` so the crate stays runnable offline and testable without API keys.
 - **`SourceRef` & `Timestamp`:** Provenance is an opaque URI + optional excerpt (`SourceRef`), and time is Unix epoch seconds (`Timestamp(i64)`) with self-contained civil calendar helpers—avoiding forced transitive dependencies on `chrono`, `time`, `tokio`, or HTTP clients.
 
+### 4. One-Folder-Per-Pillar Crate with Layered Cargo Feature Flags (`default` → `sqlite` → `mcp`)
+Rather than fragmenting `crates/` into separate micro-crates (`bunyan-mnemonic-sqlite`, `bunyan-mnemonic-mcp`), optional I/O adapters stay inside `crates/bunyan-mnemonic/` behind additive Cargo feature flags:
+
+- **`default = []`:** Compiles zero storage engines, zero C dependencies, and zero I/O protocol code. Downstream libraries embedding pure FSRS-5 or graph logic pay only for `serde` and `thiserror`.
+- **`sqlite` (`dep:rusqlite` with `bundled`, `dep:serde_json`):** Adds `SqliteStore` (`src/sqlite.rs`) with bundled SQLite (no system `libsqlite3` requirement), WAL mode, lightweight versioned `schema_migrations`, safe `ON CONFLICT ... DO UPDATE` upserts, and composite `(scope, id)` foreign keys. Behavioral parity with `InMemoryStore` is enforced continuously by `tests/store_conformance.rs`.
+- **`mcp` (`sqlite`):** Adds the dependency-light JSON-RPC 2.0 stdio module (`src/mcp.rs`) and `bunyan-mnemonic-mcp` CLI binary (`src/bin/bunyan-mnemonic-mcp.rs`), reusing `serde_json` and `std::io` with zero async runtime, paired with `plugin/SKILL.md` for Claude Code and Codex.
+
+Keeping adapters inside the pillar crate preserves the workspace's "one directory per scientific pillar" reading map while maintaining a hard compiler-checked zero-I/O boundary for default consumers.
+
 ## Known Trade-offs & Consequences
 - **Pure synchronous core:** `MnemonicStore` and `RecallEvaluator` are synchronous traits. Async database or LLM callers can either fetch/evaluate outside the pure math/graph helpers or wrap sync adapters; keeping the core sync avoids `async-trait` / `Send + Sync` clutter while studying the code.
 - **Unlinked implicit cross-reactivation:** Reviewing one concept only updates that concept's FSRS `MemoryState` (`ReviewRecord` logs remain clean per-concept), even though prerequisite readiness in `queue.rs` couples concepts during scheduling.

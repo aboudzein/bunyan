@@ -40,9 +40,30 @@
 //!    the ordered [`InMemoryStore`] reference implementation.
 //! 7. [`engine`] (`src/engine.rs`) — End-to-end [`MnemonicEngine`] façade tying
 //!    capture, linking, queue construction, prompting, and FSRS updates together.
+//! 8. `sqlite` (`src/sqlite.rs`, feature `sqlite`) — Persistent `SqliteStore`
+//!    with bundled SQLite, WAL mode, versioned `schema_migrations`, and
+//!    composite `(scope, id)` foreign-key isolation.
+//! 9. `mcp` (`src/mcp.rs` & `src/bin/bunyan-mnemonic-mcp.rs`, feature `mcp`) —
+//!    Newline-delimited JSON-RPC 2.0 stdio server (`bunyan-mnemonic-mcp`)
+//!    exposing six tools paired with `plugin/SKILL.md`.
 //!
 //! Next, inspect `examples/walkthrough.rs` (`cargo run -p bunyan-mnemonic --example walkthrough`)
 //! to watch the entire system run across a 30-day learning timeline.
+//!
+//! ---
+//!
+//! ## Cargo Feature Flags
+//!
+//! `bunyan-mnemonic` keeps its default build (`default = []`) 100% pure zero-I/O
+//! (no database, network, or async runtime dependencies), while letting
+//! applications and AI agents enable adapters in one line:
+//!
+//! - **Default (`default = []`):** Pure domain core, FSRS-5 equations, concept
+//!   graph, queue ranking, prompt ports, `InMemoryStore`, and `MnemonicEngine`.
+//! - **`sqlite`:** Compiles `sqlite::SqliteStore` with `rusqlite` (`bundled`),
+//!   requiring no system `libsqlite3` installation.
+//! - **`mcp`:** Enables `sqlite`, the `mcp::McpServer` JSON-RPC 2.0 protocol
+//!   module, and the `bunyan-mnemonic-mcp` stdio binary.
 //!
 //! ---
 //!
@@ -89,8 +110,12 @@ pub mod concept;
 pub mod engine;
 pub mod fsrs;
 pub mod graph;
+#[cfg(feature = "mcp")]
+pub mod mcp;
 pub mod prompt;
 pub mod queue;
+#[cfg(feature = "sqlite")]
+pub mod sqlite;
 pub mod store;
 
 pub use concept::{
@@ -115,4 +140,6 @@ pub use queue::{
     ConceptHealth, ConceptState, QueueItem, QueuePolicy, build_queue, classify_health,
     evaluate_retrievability,
 };
+#[cfg(feature = "sqlite")]
+pub use sqlite::SqliteStore;
 pub use store::{InMemoryStore, MnemonicStore, StoreError};

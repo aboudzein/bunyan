@@ -20,25 +20,36 @@ Every live crate in this workspace follows the same reading path:
 4. **`crates/<name>/src/lib.rs`** — the crate-level tour telling you the exact file order to read from primitives up to the façade.
 5. **`crates/<name>/examples/`** — runnable simulations you can trace line by line.
 
+## One Folder per Pillar & Cargo Feature Flags
+
+`crates/` stays organized strictly as **one folder per scientific pillar**. Every pillar ships a pure, zero-I/O domain core under `default = []` (no database, network, or async runtime compiled unless requested), while optional storage and protocol adapters live inside the same crate behind Cargo feature flags:
+
+- `bunyan-mnemonic` (`default`): pure FSRS-5 math, Zettelkasten graph, queue ranking, prompt ports, and `InMemoryStore`.
+- `bunyan-mnemonic` (`--features sqlite`): `SqliteStore` with bundled SQLite, WAL mode, versioned migrations, and multi-tenant isolation.
+- `bunyan-mnemonic` (`--features mcp`): `bunyan-mnemonic-mcp` stdio JSON-RPC 2.0 server + Claude Code / Codex `plugin/SKILL.md`.
+
 ## Modules
 
 | Crate | Status | Focus | Explainer |
 | --- | --- | --- | --- |
-| [`bunyan-mnemonic`](crates/bunyan-mnemonic) | **Live** | Human concept memory & active recall (FSRS-5 DSR + Zettelkasten graph + elaborative interrogation ports) | [aboudzein.github.io/bunyan/mnemonic/](https://aboudzein.github.io/bunyan/mnemonic/) |
+| [`bunyan-mnemonic`](crates/bunyan-mnemonic) | **Live** | Human concept memory & active recall (FSRS-5 DSR + Zettelkasten graph + optional `sqlite` & `mcp` server) | [aboudzein.github.io/bunyan/mnemonic/](https://aboudzein.github.io/bunyan/mnemonic/) |
 | `bunyan-revision` | Planned | Belief revision, confidence decay, and structured contradiction handling | — |
 | `bunyan-provenance` | Planned | Claim lineage, excerpt grounding, and verifiable citation graphs | — |
 
 ## Quickstart
 
 ```bash
-# Run all unit, invariant, and doc tests
+# Run pure-core tests (default features)
 cargo test --workspace
+
+# Run full test suite including SQLite persistence parity and MCP stdio server
+cargo test --workspace --all-features
 
 # Run the 30-day learning simulation for bunyan-mnemonic
 cargo run -p bunyan-mnemonic --example walkthrough
 
 # Build local API documentation with zero missing-docs warnings
-cargo doc --workspace --no-deps --open
+cargo doc --workspace --all-features --no-deps --open
 ```
 
 ## License
