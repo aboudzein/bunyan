@@ -1,40 +1,94 @@
 ---
 import 'katex/dist/katex.min.css';
 import Base from './Base.astro';
-import { SITE } from '../consts';
+import LangSwitch from '../components/LangSwitch.astro';
+import GlossaryPopover from '../components/GlossaryPopover.astro';
+import { SITE, withBase } from '../consts';
+import { SITE_ORIGIN, type Lang } from '../lib/glossary';
 import type { CollectionEntry } from 'astro:content';
 
 interface Props {
   entry: CollectionEntry<'modules'>;
   minutes: number;
+  lang?: Lang;
+  langToggle?: {
+    en: string;
+    ar: string;
+  };
 }
 
-const { entry, minutes } = Astro.props;
+const { entry, minutes, lang = entry.data.lang ?? 'en', langToggle } = Astro.props;
 const { title, crateName, description, date, updated, status, repoPath } = entry.data;
-const formattedDate = date.toLocaleDateString('en-US', {
+
+const isArabic = lang === 'ar';
+const formattedDate = date.toLocaleDateString(isArabic ? 'ar-EG-u-nu-latn' : 'en-US', {
   year: 'numeric',
   month: 'short',
   day: 'numeric',
 });
-const formattedUpdated = updated?.toLocaleDateString('en-US', {
-  year: 'numeric',
-  month: 'short',
-  day: 'numeric',
-});
+const formattedUpdated = updated?.toLocaleDateString(
+  isArabic ? 'ar-EG-u-nu-latn' : 'en-US',
+  {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+  },
+);
 const repoUrl = `${SITE.github}/tree/main/${repoPath}`;
+const statusLabel = isArabic && status === 'live' ? 'مباشر' : status;
+
+const body = entry.body ?? '';
+const termMatches = [...body.matchAll(/<Term\b[^>]*\bid=["']([^"']+)["']/g)];
+const usedTermIds = Array.from(new Set(termMatches.map((match) => match[1])));
+
+const alternates = langToggle
+  ? {
+      en: `${SITE_ORIGIN}${langToggle.en}`,
+      ar: `${SITE_ORIGIN}${langToggle.ar}`,
+    }
+  : undefined;
 ---
 
-<Base title={title} description={description} type="article" publishedTime={date}>
+<Base
+  title={title}
+  description={description}
+  type="article"
+  publishedTime={date}
+  lang={lang}
+  alternates={alternates}
+>
   <article class="post">
     <header class="post-header">
-      <h1>{title}</h1>
+      <div class="post-title-row">
+        <h1>{title}</h1>
+        {
+          langToggle && (
+            <LangSwitch lang={lang} enHref={langToggle.en} arHref={langToggle.ar} />
+          )
+        }
+      </div>
       <p class="post-meta">
-        <code>{crateName}</code>
-        <span class="badge">{status}</span>
+        <code dir="ltr">{crateName}</code>
+        <span class="badge">{statusLabel}</span>
         <span> · <time datetime={date.toISOString()}>{formattedDate}</time></span>
-        {formattedUpdated && <span> · updated {formattedUpdated}</span>}
-        <span> · {minutes} min read</span>
-        <span> · <a href={repoUrl}>Browse crate source</a></span>
+        {
+          formattedUpdated && (
+            <span> · {isArabic ? `حدّث ${formattedUpdated}` : `updated ${formattedUpdated}`}</span>
+          )
+        }
+        <span> · {isArabic ? `${minutes} دقائق قراءة` : `${minutes} min read`}</span>
+        <span>
+          {' · '}
+          <a href={repoUrl}>{isArabic ? 'تصفّح شيفرة الحزمة' : 'Browse crate source'}</a>
+        </span>
+        {
+          isArabic && (
+            <span>
+              {' · '}
+              <a href={withBase('/ar/glossary/')}>المعجم التقني</a>
+            </span>
+          )
+        }
       </p>
     </header>
 
@@ -42,4 +96,6 @@ const repoUrl = `${SITE.github}/tree/main/${repoPath}`;
       <slot />
     </div>
   </article>
+
+  {usedTermIds.length > 0 && <GlossaryPopover ids={usedTermIds} lang={lang} />}
 </Base>

@@ -1,0 +1,28 @@
+en:
+  title: "Transaction Time"
+  short_intuition: "The system clock recording when the database first heard or superseded a claim."
+  real_life_example: "If an audit discovers a bug on Friday that actually began on Tuesday, Tuesday is the valid time while Friday is the transaction time."
+  full_explanation: |
+    Transaction time measures *knowledge inside the system* rather than events in the outside world. Every `Claim` records `recorded_at` when it enters the store and `superseded_at` when a revision, retraction, or conflict resolution changes its standing.
+
+    Because transaction time tracks the append-only audit trail of what the system knew and when, it can never move backward. Even when a retroactive correction rewrites what we believe about last week, `as_of_bitemporal(scope, last_week, yesterday)` still faithfully reconstructs yesterday's state of belief—essential when debugging why an agent took an action yesterday based on stale premises.
+
+    Separating `recorded_at` / `superseded_at` from `valid_from` / `valid_until` turns post-mortems and compliance replays into exact deterministic queries.
+
+ar:
+  title: "زمن المعاملة (Transaction Time)"
+  short_intuition: "الساعة الداخلية للنظام التي توثّق متى استقبل المعلومة ومتى عدّلها أو استبدلها."
+  real_life_example: "إذا وقع خطأ تشغيلي يوم الثلاثاء ولم نكتشفه ونوثّقه إلّا يوم الجمعة، فالثلاثاء هو زمن الصلاحية بينما الجمعة هي زمن المعاملة."
+  full_explanation: |
+    يقيس زمن المعاملة *ما كان يعلمه النظام ومتى علم به*. يسجّل كل ادعاء (`Claim`) لحظة دخوله في `recorded_at` ولحظة استبداله أو سحبه في `superseded_at`.
+
+    ولأنّ زمن المعاملة يوثّق أثر التدقيق التاريخي لإدراك النظام، فهو يتحرّك للأمام فقط ولا يُمحى أبدًا. حتّى لو صحّحنا اليوم ما وقع الأسبوع الماضي، يبقى الاستعلام الثنائي `as_of_bitemporal` قادرًا على إعادة بناء ما كان يظنّه النظام بالأمس بدقّة، وهو ما نحتاجه عند مراجعة قرار قديم اتخذه وكيل برمجي استنادًا إلى معطيات وقته.
+
+    هذا الفصل هو ما يجعل التحقيقات اللاحقة وإعادة تمثيل الحوادث حتميةً وقابلة للتحقّق.
+
+related:
+  - bitemporal
+  - valid-time
+  - supersession
+modules:
+  - revision

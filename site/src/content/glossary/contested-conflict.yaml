@@ -1,0 +1,29 @@
+en:
+  title: "Contested Conflict"
+  short_intuition: "Pausing judgment when equally trusted sources contradict each other at the same time instead of guessing."
+  real_life_example: "If two teammates both say the deploy is on different days (`\"Friday\"` vs. `\"Tuesday\"`) with the same authority and start time, both are marked `Contested` instead of letting the second message silently win."
+  full_explanation: |
+    Silent last-write-wins is one of the sneakiest bugs in distributed systems and agent memory: two peers report contradictory states, and whichever HTTP request happens to arrive 5 milliseconds later erases the other without leaving a trace.
+
+    When two concurrent `Functional` claims clash with equal `Authority` (and without forward valid-time progression), `bunyan-revision` refuses to guess. Both claims transition to `ClaimStatus::Contested`, and the engine creates an explicit `ConflictRecord` listing all contenders until either `resolve_conflict` picks a winner, a higher-authority claim arrives, or one rival is retracted.
+
+    Meanwhile, active-belief queries exclude contested claims so downstream callers never act on unverified half-truths, and any artifact that already depended on the incumbent receives a `Contested` invalidation notice.
+
+ar:
+  title: "النزاع المُعلَّق (Contested Conflict)"
+  short_intuition: "إيقاف الحسم تلقائيًا ووسم المعلومتين كمتنازعتين عندما يتعارض مصدران متكافئان في التوقيت والموثوقية."
+  real_life_example: "إذا أفاد زميلان في الوقت نفسه بموعدَين مختلفين للنشر (`\"الجمعة\"` مقابل `\"الثلاثاء\"`) وبالسلطة نفسها، يفتح النظام سجل نزاع بدل تغليب آخر رسالة وصلت."
+  full_explanation: |
+    تطبيق قاعدة «الأحدث يغلب بصمت» من أخطر العيوب في الذاكرة التشغيلية للوكلاء؛ إذ قد تطيح رسالة متأخّرة بمقدار أجزاء من الثانية بمعلومة مساوية لها في الصدق دون أيّ تنبيه.
+
+    عندما يتصادم ادعاءان متزامنان في خانة أحادية القيمة بالسلطة نفسها ودون تقدّم زمني واضح، يتوقّف `bunyan-revision` عن التخمين: يحوّل كليهما إلى حالة `Contested` ويفتح سجلًا صريحًا للنزاع (`ConflictRecord`) يجمع المتنافسين حتّى يُحسم بالاختيار اليدوي (`resolve_conflict`)، أو بوصول دليل أعلى رتبة، أو بسحب أحد الطرفين.
+
+    وخلال فترة النزاع، لا تَظهر القيم المتنازعة ضمن المعتقدات النشطة كي لا يُبنى عليها قرار، وتصل إشارات عدم الاستقرار إلى كل تابع كان يعتمد على القيمة السابقة.
+
+related:
+  - functional-slot
+  - epistemic-entrenchment
+  - agm-belief-revision
+  - invalidation-event
+modules:
+  - revision

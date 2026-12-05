@@ -1,0 +1,29 @@
+en:
+  title: "Epistemic Entrenchment"
+  short_intuition: "Ranking how trustworthy a belief is by its source authority so weak rumors cannot override verified facts."
+  real_life_example: "A 95%-confident rumor from chat will not overwrite an `Observed` production CI deploy record, because CI holds higher authority."
+  full_explanation: |
+    Confidence scores alone are easy to game: an overconfident guess (`conf = 0.95`) should never beat a direct measurement or signed policy. Epistemic entrenchment (Gärdenfors & Makinson, 1988) introduces an explicit comparative ranking over beliefs based on how deeply anchored they are.
+
+    `bunyan-revision` turns that ordering into five named discrete `Authority` levels: `Inferred (10) < Reported (20) < Observed (30) < Authoritative (40) < Axiomatic (50)`. When a newcomer clashes with an incumbent in a functional slot, authority rank decides before timestamps or confidence numbers do.
+
+    If the newcomer has lower authority, it is recorded in audit history and immediately marked `RejectedByEntrenchment` (status `Superseded` by the incumbent), protecting active state and downstream work from noisy churn.
+
+ar:
+  title: "الرسوخ المعرفي (Epistemic Entrenchment)"
+  short_intuition: "ترتيب موثوقية المعتقدات حسب قوّة مصدرها حتّى لا يطيح تخمينٌ عابر بحقيقة مثبّتة."
+  real_life_example: "شائعة في محادثة جانبية بنسبة ثقة 95% لن تمسح نتيجة نشر موثّقة من نظام CI؛ لأنّ مصدر CI أرفع رتبة وسندًا."
+  full_explanation: |
+    الأرقام الاحتمالية وحدها خادعة؛ فقد يأتي تخمين آلي واثقًا بنسبة `0.95` لكنّه يستند إلى حدس لا إلى فحص فعلي. يعالج مفهوم الرسوخ المعرفي (غاردنفورس وماكينسون 1988) هذه الفجوة بترتيب المعتقدات وفق درجة تأصيلها وموثوقية دليلها.
+
+    يترجم `bunyan-revision` هذا الترتيب إلى خمس مراتب واضحة في `Authority` وهي: `Inferred (10) < Reported (20) < Observed (30) < Authoritative (40) < Axiomatic (50)`. وعند التضارب في خانة أحادية القيمة، يُفصل عبر الرتبة قبل أيّ مقارنة بالثقة العددية.
+
+    إذا كان الوافد أضعف رتبة، يُحفظ في سجلّ المراجعة كدليل تاريخي ويرفض فورًا عبر `RejectedByEntrenchment` دون إرباك الحالة النشطة أو إزعاج المهام اللاحقة.
+
+related:
+  - agm-belief-revision
+  - supersession
+  - contested-conflict
+  - noisy-or
+modules:
+  - revision

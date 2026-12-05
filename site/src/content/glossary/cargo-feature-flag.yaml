@@ -1,0 +1,30 @@
+en:
+  title: "Cargo Feature Flag"
+  short_intuition: "An opt-in Rust compile switch so callers only pay for heavy extras like SQLite or MCP servers when they ask for them."
+  real_life_example: "With default features (`default = []`), `bunyan-revision` compiles with only `serde` and `thiserror`; turning on `--features mcp` unlocks SQLite plus the JSON-RPC CLI binary."
+  full_explanation: |
+    A single crate often serves two very different audiences: a Rust library embedded inside a larger system that already owns persistence, and a standalone CLI or MCP server that needs bundled storage and a protocol binary out of the box.
+
+    Cargo feature flags let one crate deliver both cleanly without splitting repositories or forcing unwanted transitive dependencies. In Bunyan crates, `default = []` guarantees a tiny zero-I/O domain build (`serde`, `thiserror` only). Enabling `sqlite` compiles bundled `rusqlite` persistence, and enabling `mcp` turns on both `sqlite` and the stdio JSON-RPC 2.0 binary (`bunyan-revision-mcp`).
+
+    Because CI compiles and tests `--no-default-features`, `--features sqlite`, and `--all-features`, every layer stays cleanly decoupled.
+
+ar:
+  title: "راية ميزات Cargo (Cargo Feature Flag)"
+  short_intuition: "مفتاح ترجمة اختياري في Rust يجعل المستهلك يضمّن التبعيّات الثقيلة مثل SQLite أو خادم MCP فقط عند طلبها."
+  real_life_example: "بإعدادات البناء الافتراضية (`default = []`)، يُترجم `bunyan-revision` مع `serde` و`thiserror` فقط؛ أمّا `--features mcp` فتفعّل SQLite والخادم التنفيذي."
+  full_explanation: |
+    تخدم حزمة Rust الواحدة أحيانًا نمطين مختلفين: مكتبة نقية تُدمج داخل تطبيق أكبر يمتلك قاعدة بياناته، وأداة مستقلة أو خادم MCP يحتاج تخزينًا مضمّنًا وواجهة تواصل جاهزة.
+
+    تحلّ رايات الميزات في Cargo هذه المعادلة في حزمة واحدة دون فرض تبعيّات إضافية على الجميع. في كل حزم «بنيان»، يضمن الخيار الافتراضي (`default = []`) بناءً خالصًا بلا أي إدخال وإخراج. وتضيف راية `sqlite` محوّل التخزين الدائم، بينما تفعّل راية `mcp` كلًّا من `sqlite` والثنائي `bunyan-revision-mcp`.
+
+    وباختبار التكامل المستمر على كل التوليفات (`--no-default-features` و`--features sqlite` و`--all-features`)، يبقى الفصل بين الطبقات محميًا بالكامل.
+
+related:
+  - hexagonal-port
+  - transactional-outbox
+modules:
+  - revision
+  - mnemonic
+  - compact
+  - wake

@@ -1,0 +1,28 @@
+en:
+  title: "Bi-Temporal Model"
+  short_intuition: "Tracking both when a fact was true in the real world and when your database learned about it."
+  real_life_example: "On Thursday you discover Bob actually covered Monday's shift—real-world truth says Bob worked Monday, while audit logs still show you thought Alice was on duty on Tuesday."
+  full_explanation: |
+    Ordinary databases keep a single clock (or overwrite rows in place), which makes history and audits collide whenever corrections arrive late. A bi-temporal model, formalized by Richard Snodgrass in temporal relational algebra, separates time into two perpendicular axes: **valid time** (when the fact held in reality) and **transaction time** (when the system recorded or revised it).
+
+    Because those two axes are orthogonal, you never have to choose between rewriting history and losing accountability. You can ask what truly happened last Monday in light of everything learned by Friday (`as_of_valid_time`), AND you can replay what the system mistakenly believed on Tuesday morning before Thursday's correction arrived (`as_of_bitemporal`).
+
+    In `bunyan-revision`, every `Claim` preserves both its original asserted endpoint (`asserted_valid_until`) and its revised endpoint (`valid_until`), enabling exact Snodgrass two-rectangle replay without duplicating rows on every edit.
+
+ar:
+  title: "النموذج ثنائي الزمن (Bi-Temporal Model)"
+  short_intuition: "تتبّع محورَين مستقلَّين للزمن: متى كان الشيء صحيحًا في الواقع، ومتى علم النظام به وسجّله."
+  real_life_example: "إذا اكتشفت يوم الخميس أنّ «سالم» هو من غطّى مناوبة الاثنين لا «أحمد»، فالحقيقة الواقعية للاثنين تصبح «سالم»، لكنّ سجلّ التدقيق يحفظ أنّ النظام كان يعتقد يوم الثلاثاء أنّها لـ«أحمد»."
+  full_explanation: |
+    تدمج قواعد البيانات التقليدية الزمن في عمود واحد أو تستبدل الصفوف مباشرة، فتضيع القدرة على التمييز بين تصحيح الماضي وتتبّع ما كان معلومًا وقت اتخاذ قرار قديم. يحلّ النموذج ثنائي الزمن—كما صاغه ريتشارد سنودغراس في الجبر العلائقي الزمني—هذه المعضلة بفصل الزمن إلى بُعدين متعامدين: **زمن الصلاحية** (`valid-time`) و**زمن المعاملة** (`transaction-time`).
+
+    بفضل هذا الفصل، تستطيع طرح سؤالين مختلفين بدقّة تامّة: ما الذي كان صحيحًا في الواقع يوم الاثنين بناءً على كل ما نعرفه اليوم (`as_of_valid_time`)؟ وما الذي كان النظام يظنّه صحيحًا صباح الثلاثاء قبل وصول تصحيح الخميس (`as_of_bitemporal`)؟
+
+    تحفظ بنية `Claim` في `bunyan-revision` الحدّين معًا—نهاية الصلاحية المصرّح بها أصلًا والنهاية المعدّلة بعد المراجعة—لإعادة عرض أي نقطة في البُعدين دون نسخ متكرّرة للصفوف.
+
+related:
+  - valid-time
+  - transaction-time
+  - supersession
+modules:
+  - revision

@@ -3,8 +3,14 @@ import Base from '../layouts/Base.astro';
 import { SITE, withBase } from '../consts';
 import { getCollection } from 'astro:content';
 
-const liveModules = (await getCollection('modules')).sort((a, b) =>
-  a.data.crateName.localeCompare(b.data.crateName)
+const liveModules = (
+  await getCollection('modules', ({ data }) => data.lang === 'en')
+).sort((a, b) => a.data.crateName.localeCompare(b.data.crateName));
+
+const arAvailable = new Set(
+  (await getCollection('modules', ({ data }) => data.lang === 'ar')).map(
+    (entry) => entry.data.crateName,
+  ),
 );
 
 const plannedModules = [
@@ -34,7 +40,9 @@ const plannedModules = [
       zero framework lock-in.
     </p>
     <p class="muted">
-      <a href={SITE.github}>GitHub repository</a> · <a href={withBase('/mnemonic/')}>Read the first module →</a>
+      <a href={SITE.github}>GitHub repository</a> ·{' '}
+      <a href={withBase('/mnemonic/')}>Read the first module →</a> ·{' '}
+      <a href={withBase('/glossary/')}>Bilingual Glossary</a>
     </p>
   </section>
 
@@ -51,6 +59,11 @@ const plannedModules = [
             <p class="module-desc">{mod.data.description}</p>
             <div class="module-links">
               <a href={withBase(`/${mod.id}/`)}>Read explainer →</a>
+              {arAvailable.has(mod.data.crateName) && (
+                <a href={withBase(`/ar/${mod.id}/`)} lang="ar" dir="rtl">
+                  العربية ←
+                </a>
+              )}
               <a href={`${SITE.github}/tree/main/${mod.data.repoPath}`}>Crate source</a>
               <a href={`${SITE.github}/blob/main/${mod.data.repoPath}/examples/walkthrough.rs`}>Walkthrough</a>
             </div>

@@ -1,0 +1,29 @@
+en:
+  title: "Doyle TMS (Truth Maintenance System)"
+  short_intuition: "A dependency tracker that automatically flags every task, cache, or doc whose supporting fact changed."
+  real_life_example: "If `Upload v0.9 to store` depends on `latest_version = v0.9`, releasing `v0.10` immediately walks that link and flags the upload task as stale."
+  full_explanation: |
+    Introduced by Jon Doyle in 1979, a Justification-Based Truth Maintenance System separates *reasoning about beliefs* from *tracking what depends on them*. Whenever a downstream task, cache entry, or derived conclusion is created, it registers justification edges pointing to its supporting claims (`depends_on`) or upstream dependents (`depends_on_dependents`).
+
+    Without a TMS, changing a core belief leaves stale plans, draft announcements, and warmed caches silently acting on obsolete assumptions. With a TMS, the moment any ancestor claim leaves `Active`, a cycle-safe breadth-first walk locates every reachable dependent—direct or transitive—and marks it stale.
+
+    In `bunyan-revision`, `cascade_invalidations` runs deterministically inside every revision step and supports arbitrary dependency graphs (including mutual cycles) without infinite loops.
+
+ar:
+  title: "نظام صيانة الحقيقة لدُويل (Doyle TMS)"
+  short_intuition: "شبكة اعتمادية تتعقّب كل مهمة أو ملف أو ملخّص، وتُعلِمها فور تغيّر الحقيقة التي بُنيت عليها."
+  real_life_example: "إذا كانت مهمة «رفع `v0.9` إلى المتجر» مربوطة بالادعاء `latest_version = v0.9`، فإن إطلاق `v0.10` يمرّ على هذا الرابط ويجعل المهمة قديمة فورًا."
+  full_explanation: |
+    قدّم جون دويل عام 1979 فكرة فصل «تحديث المعتقدات» عن «تتبّع التوابع المبنية عليها». فعندما ينتج النظام مهمة، أو ذاكرة مخبّأة، أو مسوّدة إعلان، يسجّل روابط التبرير التي يستند إليها سواء نحو الادعاءات مباشرة (`depends_on`) أو نحو مخرجات سابقة (`depends_on_dependents`).
+
+    دون هذا التتبّع، يتغيّر الواقع في قاعدة المعرفة بينما تستمرّ الخطط والمسوّدات في العمل على افتراضات باطلة. أمّا مع Doyle TMS، فبمجرّد خروج أي ادعاء أصل من حالة `Active`، ينطلق مسحٌ بالعرض آمن من الدورات (`cascade_invalidations`) ليكتشف جميع التوابع المباشرة وغير المباشرة.
+
+    يُنفّذ هذا المسح حتميًا داخل كل عملية مراجعة في `bunyan-revision`، ويضمن التوقّف المنتهي حتّى عند وجود حلقات اعتماد متبادلة بين التوابع.
+
+related:
+  - invalidation-event
+  - supersession
+  - transactional-outbox
+  - agm-belief-revision
+modules:
+  - revision

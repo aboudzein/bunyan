@@ -1,0 +1,25 @@
+en:
+  title: "Invalidation Event"
+  short_intuition: "A deterministic alert telling a downstream artifact which assumption broke and what replaced it."
+  real_life_example: "Updating `latest_version` from `v0.9` to `v0.10` emits an `InvalidationEvent` for `Upload v0.9 to store` with `reason = superseded` and `superseded_by = v0.10`."
+  full_explanation: |
+    Discovering that a task is stale does no good unless the outside world gets a reliable, structured signal describing *what* became stale, *why*, and *at what depth* in the dependency chain. An `InvalidationEvent` carries the affected `dependent_id`, the `claim_id` that lost `Active` status, the `TransitionReason`, the optional replacement `superseded_by` claim, the intermediate `via_dependent_id`, and a deterministic content-derived `event_id`.
+
+    Because `event_id` is hashed deterministically from `(scope, dependent, claim, reason, at, superseded_by)`, replaying the exact same revision never duplicates notifications. Downstream workers can safely run idempotent rebuilds, cancel obsolete uploads, or warn operators with full lineage back to the original change.
+
+ar:
+  title: "حدث الإبطال (Invalidation Event)"
+  short_intuition: "إشعار حتمي يخبر كل عنصر تابع بالضبط أيّ فرضية سقطت، ولماذا سقطت، وما البديل الذي حلّ محلّها."
+  real_life_example: "تحديث `latest_version` من `v0.9` إلى `v0.10` يولّد حدث إبطال لمهمة «رفع `v0.9` إلى المتجر» موضّحًا السبب `superseded` والبديل `v0.10`."
+  full_explanation: |
+    لا يكفي أن يعرف المحرّك داخليًا أنّ مهمةً ما باتت قديمة؛ لا بدّ من رسالة مهيكلة واضحة تقود المعالجة اللاحقة. يحتوي `InvalidationEvent` على معرّف التابع المتأثّر (`dependent_id`)، ومعرّف الادعاء الذي فقد الصلاحية (`claim_id`)، وسبب التحوّل (`TransitionReason`)، والبديل إن وُجد (`superseded_by`)، والتابع الوسيط (`via_dependent_id`)، وعمق السلسلة.
+
+    وبفضل اشتقاق معرّف الحدث (`event_id`) حتميًا من عناصر الحادثة نفسها، يضمن `bunyan-revision` عدم تكرار الإشعار عند إعادة التشغيل أو استعادة الانهيارات، فتستطيع الأنظمة اللاحقة إعادة البناء أو إيقاف المهام المنتهية بثقة كاملة.
+
+related:
+  - doyle-tms
+  - transactional-outbox
+  - supersession
+  - contested-conflict
+modules:
+  - revision

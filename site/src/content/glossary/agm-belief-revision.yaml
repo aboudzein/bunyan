@@ -1,0 +1,29 @@
+en:
+  title: "AGM Belief Revision"
+  short_intuition: "Formal rules for adding, removing, and updating beliefs without blindly deleting everything or leaving contradictions behind."
+  real_life_example: "When a reliable CI check contradicts an older guess, you cleanly retire the guess and anything built on it instead of keeping both answers or wiping your entire memory."
+  full_explanation: |
+    Proposed by Carlos Alchourrón, Peter Gärdenfors, and David Makinson in 1985, AGM theory defines three fundamental operations on a belief state `K`: **Expansion** (`K + φ`, adding a consistent new belief), **Contraction** (`K ÷ φ`, withdrawing a belief cleanly), and **Revision** (`K * φ`, accommodating new information that may contradict what you currently accept).
+
+    A naive system obeys the unconditional *Success postulate*: whichever write arrives last automatically overwrites the database. Real-world agents cannot afford that, because a noisy LLM inference or stale cache ping would erase a signed release fact.
+
+    `bunyan-revision` draws on **Non-Prioritized Belief Revision** (Sven Ove Hansson, 1999) alongside AGM's epistemic entrenchment ordering: new claims are weighed against incumbents before replacing them, every transition is non-destructive, and withdrawals contract cleanly without silent corruption.
+
+ar:
+  title: "مراجعة المعتقدات وفق AGM (AGM Belief Revision)"
+  short_intuition: "قواعد رياضية ومنطقية لإضافة الحقائق وسحبها وتحديثها من دون مسح أعمى ومن دون إبقاء تناقضات داخلية."
+  real_life_example: "حين ينقض اختبار CI موثوق تخمينًا قديمًا، نسحب التخمين وما بُني عليه بانضباط بدل أن نحتفظ بالإجابتين معًا أو نعيد تصفير الذاكرة كلّها."
+  full_explanation: |
+    تعرّف نظرية AGM—التي وضعها ألتشورون وغاردنفورس وماكينسون عام 1985—ثلاث عمليات أساسية على أي حالة معرفية `K`: **التوسيع** (`K + φ`) لإضافة معلومة غير متعارضة، و**التقليص** (`K ÷ φ`) لسحب معلومة وتوابعها بانضباط، و**المراجعة** (`K * φ`) لاستيعاب معلومة جديدة قد تصطدم بما هو قائم.
+
+    الأنظمة الساذجة تطبق قاعدة «الأحدث يفوز دائمًا»، لكنّ هذا خطير في الوكلاء البرمجيين؛ إذ قد يمحو تخمينٌ ضعيف من نموذج لغوي حقيقةً مثبّتة من مصدر رسمي لمجرّد وصوله متأخرًا ثانيةً واحدة.
+
+    لذلك يمزج `bunyan-revision` بين نموذج AGM ونظرية المراجعة غير المسبوقة بالأولوية لهانسون (1999): يُوزَن الوافد الجديد أمام القائم بميزان الرسوخ المعرفي أولًا، وتُسجّل جميع التحوّلات في السجل دون إتلاف التاريخ.
+
+related:
+  - epistemic-entrenchment
+  - supersession
+  - contested-conflict
+  - doyle-tms
+modules:
+  - revision

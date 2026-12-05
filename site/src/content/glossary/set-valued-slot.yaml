@@ -1,0 +1,28 @@
+en:
+  title: "Set-Valued Slot"
+  short_intuition: "A slot where multiple distinct true values can peacefully coexist at the same time."
+  real_life_example: "A release can support both Linux `x86_64` and macOS `arm64` simultaneously—adding macOS does not cancel Linux support."
+  full_explanation: |
+    Not every contradiction looks like an overwrite. Many properties are naturally plural: `supported_targets`, `maintainers`, `tags`, or `active_regions`. In a `SetValued` slot, adding `"aarch64-apple-darwin"` expands what the system believes without invalidating `"x86_64-unknown-linux-gnu"`.
+
+    Each distinct value inside a set-valued slot behaves like its own independent track. Re-asserting an already active value merges provenance and boosts its confidence via Noisy-OR, while asserting a brand-new value expands the set cleanly.
+
+    Individual items inside a set-valued slot can still be explicitly retracted (`retract_claim`) or expire on their own schedule without disturbing sibling values in the same slot.
+
+ar:
+  title: "الخانة متعدّدة القيم (Set-Valued Slot)"
+  short_intuition: "خانة تسمح بتعايش عدّة قيم مختلفة وصحيحة في الوقت نفسه من دون أن يُلغي بعضُها بعضًا."
+  real_life_example: "يمكن للإصدار نفسه أن يدعم نظامَي لينكس وماك في آنٍ واحد؛ فإضافة دعم ماك لا تُبطل دعم لينكس."
+  full_explanation: |
+    ليست كل المعلومة الجديدة بديلًا عمّا سبقها؛ فكثير من الخصائص الهندسية بطبيعتها جمعيّة، مثل المنصّات المدعومة (`supported_targets`) أو المشرفين (`maintainers`) أو الوسوم (`tags`). في الخانة متعدّدة القيم (`SetValued`)، يوسّع الوافد الجديد مجموعة المعتقدات بدل أن ينسخ ما قبلها.
+
+    تُسلك كل قيمة مميّزة داخل هذه الخانة مسارها الخاص: إذا ورد تأكيد ثانٍ لقيمة قائمة بالفعل، تزداد ثقتها عبر Noisy-OR ويُدمج مصدرها؛ وإذا وردت قيمة جديدة، تُضاف إلى المجموعة بسلاسة.
+
+    كما يمكن سحب أي عنصر بمفرده أو انتهاء صلاحيته وفق مدّته الزمنية من دون المساس ببقية القيم النشطة داخل الخانة نفسها.
+
+related:
+  - canonical-claim-slot
+  - functional-slot
+  - noisy-or
+modules:
+  - revision

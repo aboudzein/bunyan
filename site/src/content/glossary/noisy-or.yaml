@@ -1,0 +1,32 @@
+en:
+  title: "Noisy-OR Confidence Combination"
+  short_intuition: "A probability formula where each independent confirmation pushes belief closer to 100% without ever exceeding it."
+  real_life_example: "If two independent sensors report `v0.9` with 70% and 60% confidence, Noisy-OR yields `1 - (0.30 * 0.40) = 88%`."
+  full_explanation: |
+    When two independent observations confirm the same active value, adding probabilities (`0.70 + 0.60 = 1.30`) overflows 1.0, while taking `max(0.70, 0.60)` throws away corroborating evidence. The **Noisy-OR** gate solves both issues cleanly:
+
+    `c_combined = 1 - (1 - c1)(1 - c2)`
+
+    Intuitively, each term `(1 - c)` represents the chance a signal is wrong. Assuming the signals fail independently, the probability that *both* failed is `(1 - c1)(1 - c2)`, so the chance at least one is right is one minus that product.
+
+    One important boundary called out in Bunyan's docs: Noisy-OR assumes **independent evidence**. Echoing the same rumor through three forwarded messages inflates confidence artificially unless duplicates are deduplicated upstream.
+
+ar:
+  title: "دمج الثقة عبر Noisy-OR"
+  short_intuition: "معادلة احتمالية ترفع الثقة تدريجيًا كلّما ورد تأكيد مستقل جديد، دون أن تتجاوز 100% أبدًا."
+  real_life_example: "إذا أفاد راصدان مستقلان بأنّ الإصدار هو `v0.9` بثقة 70% ثم 60%، ترتفع الثقة المدمجة إلى `1 - (0.30 × 0.40) = 88%`."
+  full_explanation: |
+    عند ورود تأكيد ثانٍ لقيمة نشطة أصلًا، يقع الجمع المباشر في فخ تجاوز الواحد الصحيح (`0.70 + 0.60 = 1.30`)، بينما يهدر أخذ القيمة القصوى (`max`) فائدة الدليل الإضافي. تحلّ بوابة **Noisy-OR** هذه المشكلة بالصيغة البسيطة:
+
+    `c_combined = 1 - (1 - c1)(1 - c2)`
+
+    الحدس الرياضي خلفها واضح: يمثّل `(1 - c)` احتمال خطأ الإشارة الواحدة؛ فإذا افترضنا استقلال المصدرين، يكون احتمال خطئهما معًا هو حاصل الضرب، ويكون احتمال صحّة أحدهما على الأقل هو المكمل إلى الواحد.
+
+    أمّا حدود هذا النموذج فتظهر عند ترديد الشائعة نفسها عبر عدّة قنوات غير مستقلة؛ إذ قد تتضخّم الثقة اصطناعيًا ما لم تُدمج الإشارات المكرّرة قبل وصولها إلى المحرّك.
+
+related:
+  - epistemic-entrenchment
+  - functional-slot
+  - set-valued-slot
+modules:
+  - revision

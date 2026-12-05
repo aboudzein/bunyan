@@ -1,13 +1,35 @@
 ---
 import { SITE, withBase } from '../consts';
+import type { Lang } from '../lib/glossary';
+
+interface Props {
+  lang?: Lang;
+}
+
+const { lang = 'en' } = Astro.props;
 const path = Astro.url.pathname;
-const links = [
-  { href: withBase('/'), label: 'Modules', exact: true },
-  { href: withBase('/mnemonic/'), label: 'Mnemonic', exact: false },
-  { href: withBase('/revision/'), label: 'Revision', exact: false },
-  { href: withBase('/compact/'), label: 'Compact', exact: false },
-  { href: withBase('/wake/'), label: 'Wake', exact: false },
-];
+
+const links =
+  lang === 'ar'
+    ? [
+        { href: withBase('/'), label: 'الوحدات', exact: true },
+        { href: withBase('/mnemonic/'), label: 'Mnemonic', exact: false },
+        { href: withBase('/ar/revision/'), label: 'المراجعة', exact: false },
+        { href: withBase('/compact/'), label: 'Compact', exact: false },
+        { href: withBase('/wake/'), label: 'Wake', exact: false },
+        { href: withBase('/ar/glossary/'), label: 'المعجم', exact: false },
+      ]
+    : [
+        { href: withBase('/'), label: 'Modules', exact: true },
+        { href: withBase('/mnemonic/'), label: 'Mnemonic', exact: false },
+        { href: withBase('/revision/'), label: 'Revision', exact: false },
+        { href: withBase('/compact/'), label: 'Compact', exact: false },
+        { href: withBase('/wake/'), label: 'Wake', exact: false },
+        { href: withBase('/glossary/'), label: 'Glossary', exact: false },
+      ];
+
+const navLabel = lang === 'ar' ? 'التنقّل الرئيسي' : 'Main';
+const themeLabel = lang === 'ar' ? 'تبديل المظهر اللوني' : 'Switch colour theme';
 ---
 
 <header class="site-header">
@@ -15,7 +37,7 @@ const links = [
     <span>{SITE.shortTitle}</span>
     <span class="arabic-mark" lang="ar" dir="rtl">{SITE.arabicTitle}</span>
   </a>
-  <nav aria-label="Main">
+  <nav aria-label={navLabel}>
     {
       links.map((l) => {
         const isCurrent = l.exact
@@ -29,7 +51,7 @@ const links = [
       })
     }
     <a href={SITE.github}>GitHub</a>
-    <button id="theme-toggle" type="button" aria-label="Switch colour theme" title="Switch colour theme">
+    <button id="theme-toggle" type="button" aria-label={themeLabel} title={themeLabel}>
       <svg class="icon-sun" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
         <circle cx="12" cy="12" r="4.5" fill="none" stroke="currentColor" stroke-width="1.8" />
         <path

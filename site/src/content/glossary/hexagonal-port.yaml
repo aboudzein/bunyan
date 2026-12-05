@@ -1,0 +1,31 @@
+en:
+  title: "Hexagonal Port"
+  short_intuition: "A clean boundary interface letting core logic stay 100% independent of databases, HTTP, or file systems."
+  real_life_example: "The `RevisionStore` trait lets `bunyan-revision` run its exact belief math in memory for tests or over SQLite in production without changing a line of core logic."
+  full_explanation: |
+    In Hexagonal Architecture (Ports and Adapters, Alistair Cockburn), domain rules sit at the center with zero knowledge of SQL drivers, sockets, or CLI frameworks. Instead, the domain defines a **Port**—a minimal Rust `trait` such as `RevisionStore`—describing *what* persistence operations the engine needs.
+
+    Concrete implementations (**Adapters**) plug into that port from the outside: `InMemoryRevisionStore` ships with zero I/O dependencies for fast deterministic tests and embedded libraries, while `SqliteRevisionStore` lives behind the optional `sqlite` feature flag for durable WAL-mode storage.
+
+    Across all Bunyan pillars, isolating pure math behind hexagonal ports keeps every core crate readable from first principles, deterministic, and trivial to embed anywhere.
+
+ar:
+  title: "المنفذ السداسي (Hexagonal Port)"
+  short_intuition: "واجهة عزل نظيفة تُبقي منطق المجال خالصًا ومستقلًا تمامًا عن قواعد البيانات والشبكات."
+  real_life_example: "تسمح سمة `RevisionStore` لتشغيل منطق `bunyan-revision` في الذاكرة داخل الاختبارات أو على SQLite في الإنتاج دون تعديل سطر واحد من اللبّ."
+  full_explanation: |
+    في العمارة السداسية (المنافذ والمحوّلات)، يقف منطق المجال في المركز دون أن يعرف شيئًا عن مشغّلات قواعد البيانات أو بروتوكولات الشبكة. يكتفي اللبّ بتعريف **منفذ** (`Port`)—مثل السمة `RevisionStore` في Rust—يحدّد العمليات المطلوبة للحفظ والاسترجاع فقط.
+
+    أمّا التنفيذات الفعلية (**المحوّلات / Adapters**) فتُركَّب من الخارج: لدينا `InMemoryRevisionStore` للعمل الخالص داخل الذاكرة والاختبارات السريعة، و`SqliteRevisionStore` للتخزين الدائم خلف ميزة اختيارية.
+
+    هذا التصميم موحّد عبر كل حزم «بنيان»، ليبقى اللبّ الرياضي سهل القراءة والتحقّق وخاليًا من التبعيّات الثقيلة.
+
+related:
+  - cargo-feature-flag
+  - transactional-outbox
+  - doyle-tms
+modules:
+  - revision
+  - mnemonic
+  - compact
+  - wake

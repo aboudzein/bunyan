@@ -1,0 +1,28 @@
+en:
+  title: "Valid Time"
+  short_intuition: "The real-world time window during which a fact is actually true."
+  real_life_example: "Even if you log the sale on December 5, a coupon valid from December 1 to December 3 had a valid time of `[Dec 1, Dec 4)`."
+  full_explanation: |
+    Valid time answers one question: *during which interval in the external world did this assertion hold?* In `bunyan-revision`, valid time is stored as a half-open interval `[valid_from, valid_until)`, where `valid_until = None` means the fact stays open-ended until a future event closes it.
+
+    Using half-open intervals prevents off-by-one boundary ambiguity. When `"v0.10"` succeeds `"v0.9"` starting at `15:00`, `"v0.9"` gets `valid_until = Some(15:00)` and `"v0.10"` starts at `15:00`. At `15:00` sharp, `[t0, 15:00)` excludes `v0.9` while `[15:00, inf)` includes `v0.10`.
+
+    Valid time can point to the past (retroactive corrections), the present, or the future (scheduled maintenance windows), completely independent of when a server happened to write the row.
+
+ar:
+  title: "زمن الصلاحية (Valid Time)"
+  short_intuition: "الفترة الزمنية في العالم الحقيقي التي تكون فيها المعلومة صحيحة بالفعل."
+  real_life_example: "إذا أصدرت قسيمة خصم تسري من 1 ديسمبر وتنتهي بنهاية 3 ديسمبر، فهذا هو زمن صلاحيتها الواقعي بغضّ النظر عن اليوم الذي تراجع فيه السجلّات."
+  full_explanation: |
+    يجيب زمن الصلاحية عن سؤال واحد: *خلال أي نافذة زمنية في الواقع الخارجي ظلّ هذا الادعاء ساريًا؟* يمثّل `bunyan-revision` هذا المحور بفترة نصف مفتوحة `[valid_from, valid_until)`، حيث تعني القيمة الفارغة `None` أنّ الحقيقة ما زالت مفتوحة إلى أجل غير مسمّى.
+
+    تمنع الفترة نصف المفتوحة أي التباس عند نقطة التحوّل: فحين يخلف الإصدار `v0.10` الإصدار `v0.9` عند الساعة `15:00`، يُغلق `v0.9` عند `15:00` بالضبط، فلا يشملها، ويبدأ `v0.10` عند اللحظة نفسها ليشملها دون تداخل أو فجوة.
+
+    ويمكن لزمن الصلاحية أن يعود للماضي لتصحيح خطأ سابق أو يمتدّ للمستقبل لجدولة تغيير قادم، بمعزل تامّ عن لحظة كتابة البيانات في الخادم.
+
+related:
+  - bitemporal
+  - transaction-time
+  - supersession
+modules:
+  - revision

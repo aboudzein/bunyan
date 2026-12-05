@@ -1,0 +1,28 @@
+en:
+  title: "Transactional Outbox"
+  short_intuition: "Saving alert events inside the same database transaction as the state change so crashes never drop notifications."
+  real_life_example: "Instead of updating the DB and firing a webhook separately (where one might crash), `bunyan-revision` saves `claims` and `invalidation_events` in one atomic commit."
+  full_explanation: |
+    Sending an HTTP webhook or message-queue notification immediately after a database write creates the classic **dual-write bug**: if the database commits and the process crashes before the webhook fires, downstream listeners never learn the belief changed; if the webhook fires first and the database rolls back, listeners act on phantom updates.
+
+    The **Transactional Outbox** pattern fixes this by treating outgoing notifications as ordinary rows committed in the exact same ACID transaction as the state transition itself. A separate relay worker can then read uncommitted-free events reliably at its own pace.
+
+    In `bunyan-revision`, the pure domain core returns `RevisionReceipt.invalidation_events` synchronously in memory, and `SqliteRevisionStore` writes claims, conflicts, and `invalidation_events` in a single SQLite transaction using `INSERT OR IGNORE` for idempotency.
+
+ar:
+  title: "صندوق الصادر الذرّي (Transactional Outbox)"
+  short_intuition: "حفظ أحداث التنبيه داخل المعاملة نفسها مع تحديث البيانات حتّى لا تضيع الإشعارات إذا انقطع التشغيل فجأة."
+  real_life_example: "بدل تحديث قاعدة البيانات ثم إرسال Webhook منفصل قد يفشل، يكتب `bunyan-revision` تغيّر الادعاء وأحداث الإبطال في التزام SQLite واحد."
+  full_explanation: |
+    إرسال إشعار شبكي خارجي بالتوازي مع الكتابة في قاعدة البيانات يفتح باب مشكلة «الكتابة المزدوجة»: قد ينجح الحفظ ثم يتعطّل الخادم قبل إرسال الإشعار فتبقى التوابع عمياء، أو يُرسل الإشعار ثم تتراجع القاعدة فيتصرف المستمع بناءً على حدث لم يقع.
+
+    يحلّ نمط **Transactional Outbox** هذا الخلل بجعل أحداث الخروج صفوفًا داخل قاعدة البيانات نفسها، تُكتب في المعاملة الذرّية ذاتها مع تغيير الحالة. بعد ذلك يقرأها أي عامل توصيل بأمان ولو بعد إعادة التشغيل.
+
+    في `bunyan-revision`، يردّ اللبّ الخالص الأحداث ضمن `RevisionReceipt.invalidation_events` دون أي إدخال وإخراج، بينما تحفظ طبقة SQLite الادعاءات والنزاعات والأحداث معًا في معاملة واحدة بضمان عدم التكرار (`INSERT OR IGNORE`).
+
+related:
+  - invalidation-event
+  - doyle-tms
+  - hexagonal-port
+modules:
+  - revision

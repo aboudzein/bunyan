@@ -7,9 +7,42 @@ status: "live"
 repoPath: "crates/bunyan-revision"
 ---
 
+import Term from '../../components/Term.astro';
+
 `bunyan-revision` is the second pillar in Bunyan. While `bunyan-mnemonic` models **human memory** (which grows stronger only when reconstructed near forgetting), `bunyan-revision` models **structured world beliefs** for software systems and coding agents—where facts change over time, weak rumors clash with verified evidence, and downstream work silently goes stale whenever a premise moves underneath it.
 
-Everything inside [`crates/bunyan-revision`](https://github.com/aboudzein/bunyan/tree/main/crates/bunyan-revision) follows one pure zero-I/O domain core (`default = []`) paired with Cargo feature-gated SQLite persistence (`sqlite`) and a stdio JSON-RPC 2.0 server (`mcp`).
+Everything inside [`crates/bunyan-revision`](https://github.com/aboudzein/bunyan/tree/main/crates/bunyan-revision) follows one pure zero-I/O domain core (`default = []`) paired with <Term id="cargo-feature-flag">Cargo feature-gated</Term> SQLite persistence (`sqlite`) and a stdio JSON-RPC 2.0 server (`mcp`).
+
+---
+
+## Before the theory: a real-life example (Input → What Happens → Output)
+
+Suppose your team uses `bunyan-revision` to track release state and downstream checklist items.
+
+<div class="example-box">
+
+**Starting state:**
+
+- Active belief: `("App Release", "latest_version") = "v0.9"` (`Authoritative`, active since Monday)
+- Registered downstream dependency: pending task `"Upload v0.9 to store"` marked as depending on that `"v0.9"` claim
+
+**Input:** An authoritative release tag `"v0.10"` arrives for `("App Release", "latest_version")`.
+
+**What Happens:**
+
+1. **Canonical slot match:** The engine maps the update to the exact same <Term id="canonical-claim-slot">canonical claim slot</Term> `("App Release", "latest_version")`, which is declared as a <Term id="functional-slot">functional slot</Term> (at most one active truth at a time).
+2. **Higher-authority supersession:** Because `"v0.10"` carries equal or stronger <Term id="epistemic-entrenchment">epistemic entrenchment</Term> and moves forward in time, `bunyan-revision` performs non-destructive <Term id="supersession">supersession</Term>—keeping `"v0.9"` in the ledger with a closing timestamp instead of deleting it.
+3. **Dependency walk:** The <Term id="doyle-tms">Doyle TMS</Term> traverses registered justification links from `"v0.9"` and catches every task or artifact built on top of it.
+
+**Exact Output:**
+
+- `"v0.10"` becomes **`Active`** for `("App Release", "latest_version")`.
+- `"v0.9"` moves to **`Superseded`** with its closing timestamp preserved for replay.
+- One deterministic <Term id="invalidation-event">`InvalidationEvent`</Term> is emitted flagging `"Upload v0.9 to store"` as **STALE**, naming `"v0.10"` as the replacement claim.
+
+</div>
+
+**What if two unverified teammates disagree instead?** Suppose one reports `"Friday"` and another simultaneously reports `"Tuesday"` for a deploy date with identical authority and start time. Rather than letting the last message silently win, `bunyan-revision` flags both claims as <Term id="contested-conflict">`Contested`</Term> inside an explicit conflict record until stronger evidence or an explicit resolution arrives.
 
 ---
 
@@ -41,21 +74,21 @@ flowchart TD
   E -.-> MCP
 ```
 
-Every state mutation flows through [`RevisionEngine`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-revision/src/engine.rs) and commits domain changes alongside deterministic Outbox-ready [`InvalidationEvent`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-revision/src/tms.rs) records inside a single `RevisionReceipt`.
+Every state mutation flows through [`RevisionEngine`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-revision/src/engine.rs) and commits domain changes alongside deterministic <Term id="transactional-outbox">Outbox-ready</Term> [`InvalidationEvent`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-revision/src/tms.rs) records inside a single `RevisionReceipt`.
 
 ---
 
 ## 1. Canonical Claim Slots & Cardinality
 
-Before an engine can detect a contradiction, two assertions must agree on **what question they answer**. A [`SlotKey`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-revision/src/slot.rs) binds three identity parts plus a multiplicity constraint:
+Before an engine can detect a contradiction, two assertions must agree on **what question they answer**. A [`SlotKey`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-revision/src/slot.rs) (<Term id="canonical-claim-slot">canonical claim slot</Term>) binds three identity parts plus a multiplicity constraint:
 
 $$
 \text{Slot} = (\text{ScopeId},\; \text{EntityKey},\; \text{AttributeKey},\; \text{Cardinality})
 $$
 
 - **Multi-tenant `ScopeId`:** Isolates every claim, conflict, dependency, and outbox event per workspace, environment, or agent without table proliferation.
-- **`Functional` slots:** At most **one uncontested `Active` claim** may hold over any overlapping valid-time instant (`latest_release`, `primary_region`, `owner`). Incompatible concurrent assertions trigger supersession, entrenchment rejection, or an explicit `Contested` conflict.
-- **`SetValued` slots:** Distinct values may coexist simultaneously across overlapping valid time (`supported_targets`, `maintainers`, `tags`), while duplicate values reinforce confidence rather than duplicating records.
+- **<Term id="functional-slot">`Functional` slots</Term>:** At most **one uncontested `Active` claim** may hold over any overlapping valid-time instant (`latest_release`, `primary_region`, `owner`). Incompatible concurrent assertions trigger <Term id="supersession">supersession</Term>, entrenchment rejection, or an explicit <Term id="contested-conflict">`Contested`</Term> conflict.
+- **<Term id="set-valued-slot">`SetValued` slots</Term>:** Distinct values may coexist simultaneously across overlapping valid time (`supported_targets`, `maintainers`, `tags`), while duplicate values reinforce confidence via <Term id="noisy-or">Noisy-OR</Term> rather than duplicating records.
 
 <details>
 <summary>Worked example (step by step)</summary>
@@ -91,7 +124,7 @@ Suppose Service A writes `(scope="prod", entity="bunyan", attribute="version", v
 
 ## 2. Bi-Temporal Truth (Valid Time $\times$ Transaction Time)
 
-Following **Richard Snodgrass** (*The TSQL2 Temporal Query Language*, 1995; *Developing Time-Oriented Database Applications in SQL*, 1999) and temporal agent memory architectures such as **Zep / Graphiti** (Rasmussen et al., 2025), every [`Claim`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-revision/src/claim.rs) carries two orthogonal half-open timelines:
+Following **Richard Snodgrass** (*The TSQL2 Temporal Query Language*, 1995; *Developing Time-Oriented Database Applications in SQL*, 1999) and temporal agent memory architectures such as **Zep / Graphiti** (Rasmussen et al., 2025), every [`Claim`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-revision/src/claim.rs) uses a <Term id="bitemporal">bi-temporal</Term> model combining two orthogonal half-open timelines—<Term id="valid-time">valid time</Term> ($t_v$, when a fact held in reality) and <Term id="transaction-time">transaction time</Term> ($t_x$, when the system recorded or revised it):
 
 $$
 \text{Believed}(c, t_v, t_x) \iff r_{\text{at}}(c) \le t_x \;\land\;
@@ -161,7 +194,7 @@ It returns **`"bob"` only**. Because `oncall-2.valid_from == oncall-1.valid_from
 
 ## 3. AGM Belief Revision, Epistemic Entrenchment, & Conflicts
 
-Classical **AGM belief revision** (Alchourrón, Gärdenfors, & Makinson, 1985) defines three core operators on a belief set $K$:
+Classical **<Term id="agm-belief-revision">AGM belief revision</Term>** (Alchourrón, Gärdenfors, & Makinson, 1985) defines three core operators on a belief set $K$:
 
 $$
 \begin{aligned}
@@ -171,13 +204,13 @@ K * \varphi &= (K \div \neg \varphi) + \varphi \quad\text{(Levi Identity: revise
 \end{aligned}
 $$
 
-Rather than blindly letting the latest message win (*Success postulate*), **Epistemic Entrenchment** (Gärdenfors & Makinson, 1988) and **Non-Prioritized Belief Revision** (Hansson, 1999) rank beliefs along an entrenchment preorder $\varphi \preceq \psi$:
+Rather than blindly letting the latest message win (*Success postulate*), **<Term id="epistemic-entrenchment">Epistemic Entrenchment</Term>** (Gärdenfors & Makinson, 1988) and **Non-Prioritized Belief Revision** (Hansson, 1999) rank beliefs along an entrenchment preorder $\varphi \preceq \psi$:
 
 $$
 \text{Inferred (10)} \prec \text{Reported (20)} \prec \text{Observed (30)} \prec \text{Authoritative (40)} \prec \text{Axiomatic (50)}
 $$
 
-Independent corroborations of the same active value update confidence via **Noisy-OR**:
+Independent corroborations of the same active value update confidence via **<Term id="noisy-or">Noisy-OR</Term>**:
 
 $$
 c_{1 \oplus 2} = 1 - (1 - c_1)(1 - c_2)
@@ -228,13 +261,13 @@ Two `Observed` claims clash inside an open 2-way conflict (`lead-a`, `lead-b`). 
 
 ## 4. Doyle Truth Maintenance (TMS) & Outbox Cascades
 
-Updating a belief slot without notifying downstream artifacts leaves silent corruption behind. Following **Jon Doyle's Truth Maintenance System** (1979), downstream artifacts, tasks, or derived beliefs register [`Dependency`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-revision/src/claim.rs) edges pointing to the claims (`depends_on`) and upstream dependents (`depends_on_dependents`) that justify them:
+Updating a belief slot without notifying downstream artifacts leaves silent corruption behind. Following **<Term id="doyle-tms">Jon Doyle's Truth Maintenance System</Term>** (1979), downstream artifacts, tasks, or derived beliefs register [`Dependency`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-revision/src/claim.rs) edges pointing to the claims (`depends_on`) and upstream dependents (`depends_on_dependents`) that justify them:
 
 $$
 \text{Stale}(d) \iff \exists c \in \text{Ancestors}(d) : \text{status}(c) \neq \text{Active}
 $$
 
-Whenever any revision transition moves a claim out of `Active` (or eliminates a contender from a conflict), [`cascade_invalidations`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-revision/src/tms.rs) executes a cycle-safe breadth-first traversal and emits idempotent, Outbox-ready [`InvalidationEvent`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-revision/src/tms.rs) records keyed deterministically by `(scope, dependent, claim, reason, at, superseded_by)`:
+Whenever any revision transition moves a claim out of `Active` (or eliminates a contender from a conflict), [`cascade_invalidations`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-revision/src/tms.rs) executes a cycle-safe breadth-first traversal and emits idempotent, <Term id="transactional-outbox">Outbox-ready</Term> <Term id="invalidation-event">`InvalidationEvent`</Term> records ([`tms.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-revision/src/tms.rs)) keyed deterministically by `(scope, dependent, claim, reason, at, superseded_by)`:
 
 ```mermaid
 flowchart LR
@@ -319,13 +352,13 @@ Bi-Temporal Replay Summary:
 
 ## 6. Feature-Gated SQLite, MCP Server, & Agent Plugin
 
-Following Bunyan's one-folder-per-pillar layout, all storage and protocol adapters live inside `crates/bunyan-revision/` behind optional Cargo features:
+Following Bunyan's one-folder-per-pillar layout, all storage and protocol adapters live inside `crates/bunyan-revision/` behind optional <Term id="cargo-feature-flag">Cargo feature flags</Term> wired through the <Term id="hexagonal-port">`RevisionStore` hexagonal port</Term>:
 
 | Feature Flag | Contents | External Deps |
 | --- | --- | --- |
 | `default = []` | Pure domain core + `InMemoryRevisionStore` | `serde`, `thiserror` only |
 | `sqlite` | `SqliteRevisionStore` (`src/sqlite.rs`): WAL journaling, foreign keys, `schema_migrations`, Outbox `invalidation_events` | `rusqlite` (`bundled`), `serde_json` |
-| `mcp` | `sqlite` + `bunyan-revision-mcp` stdio JSON-RPC 2.0 server (`--db`, `--scope`, 6 tools) + Claude Code / Codex plugin ([`plugin/`](https://github.com/aboudzein/bunyan/tree/main/crates/bunyan-revision/plugin)) | Same as `sqlite` |
+| `mcp` | `sqlite` + `bunyan-revision-mcp` stdio JSON-RPC 2.0 server (`--db`, `--scope`, 6 tools) + coding-agent plugin ([`plugin/`](https://github.com/aboudzein/bunyan/tree/main/crates/bunyan-revision/plugin)) | Same as `sqlite` |
 
 Exposed MCP tools: `revision_assert_claim`, `revision_retract_claim`, `revision_register_dependency`, `revision_resolve_conflict`, `revision_query_beliefs`, and `revision_stale_dependents`.
 

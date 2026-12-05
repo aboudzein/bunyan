@@ -1,0 +1,29 @@
+en:
+  title: "Canonical Claim Slot"
+  short_intuition: "The exact shared address where competing statements about the same thing meet and get compared."
+  real_life_example: "Writing `(\"App Release\", \"latest_version\")` in a shared notebook guarantees both teammates update the exact same line instead of two unrelated notes."
+  full_explanation: |
+    Before any system can spot a contradiction, two assertions have to agree on what question they are answering. A canonical claim slot gives every claim a unique, structured coordinate made of four parts: tenant or workspace (`ScopeId`), thing (`EntityKey`), property (`AttributeKey`), and multiplicity rule (`Cardinality`).
+
+    Think of it as a labeled row in an engineering ledger. If one service updates `("repo:bunyan", "latest_release")` while another updates `("bunyan", "version")`, they never collide—not because their values agree, but because their addresses do not match. Canonicalizing names upstream ensures true rivals land in the exact same slot.
+
+    Inside `bunyan-revision`, every slot also locks its cardinality (`Functional` or `SetValued`) the first time a claim arrives. Mixing those two shapes on the same `(scope, entity, attribute)` coordinate fails fast with `RevisionError::CardinalityMismatch`.
+
+ar:
+  title: "خانة الادعاء المعيارية (Canonical Claim Slot)"
+  short_intuition: "العنوان الموحّد الذي تلتقي عنده التصريحات المتنافسة حول الحقيقة نفسها ليتمّ فحصها والمقارنة بينها."
+  real_life_example: "عندما يتّفق الفريق على تسجيل رقم الإصدار تحت الخانة `(\"App Release\", \"latest_version\")` فقط، لا يضيع التحديث بين ملاحظات متفرّقة بأسماء مختلفة."
+  full_explanation: |
+    قبل أن يكتشف أي نظام وجود تعارض بين معلومتين، لا بدّ أن تجيب المعلومتان عن السؤال نفسه بالضبط. توفّر خانة الادعاء المعيارية (`SlotKey`) هذا العنوان الدقيق من خلال أربعة عناصر: نطاق العمل (`ScopeId`)، والكيان (`EntityKey`)، والسمة (`AttributeKey`)، وقاعدة التعدّد (`Cardinality`).
+
+    تخيّلها كسطر معنون بوضوح في دفتر سجلّات مشترك. إذا كتبت خدمةٌ ما إلى `("repo:bunyan", "latest_release")` وكتبت أخرى إلى `("bunyan", "version")`, فلن يلتقي التحديثان أبدًا ولا ينكشف التناقض؛ لأن توحيد التسمية يجب أن يسبق بوابة الخانة.
+
+    تثبت بنية الخانة في `bunyan-revision` نوعها (`Functional` أو `SetValued`) منذ اللحظة الأولى. وأيّ محاولة لخلط النوعين على الإحداثي نفسه ترفض فورًا عبر `RevisionError::CardinalityMismatch`.
+
+related:
+  - functional-slot
+  - set-valued-slot
+  - supersession
+  - contested-conflict
+modules:
+  - revision

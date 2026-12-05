@@ -1,0 +1,29 @@
+en:
+  title: "Functional Slot"
+  short_intuition: "A slot that allows only one active truth at any single moment in time."
+  real_life_example: "A project can only have one `latest_version` at 3:00 PM today—shipping `v0.10` means `v0.9` can no longer stay current."
+  full_explanation: |
+    In logic and relational modeling, a functional attribute maps an entity to at most one current value at any given instant. Attributes like `latest_release`, `primary_region`, `on_call_engineer`, or `deployment_status` are functional because having two different active answers simultaneously is a contradiction.
+
+    When a new assertion arrives for a `Functional` slot, `bunyan-revision` checks every overlapping active claim in that slot. If the value matches, the existing belief is reinforced via Noisy-OR. If the value differs, the engine must decide whether the newcomer supersedes the incumbent, gets rejected by higher epistemic entrenchment, or opens an explicit `Contested` conflict.
+
+    This single rule keeps state machines honest: functional facts evolve along timelines instead of quietly accumulating contradictory active copies.
+
+ar:
+  title: "الخانة الأحادية القيمة (Functional Slot)"
+  short_intuition: "خانة لا تسمح بوجود أكثر من حقيقة نشطة واحدة في اللحظة الزمنية نفسها."
+  real_life_example: "لا يمكن أن يحمل التطبيق نسختين هما «أحدث إصدار» في وقت واحد؛ فإطلاق `v0.10` يعني بالضرورة إزاحة `v0.9` عن موقع الحقيقة الحالية."
+  full_explanation: |
+    في النمذجة المنطقية وقواعد البيانات، تربط السمة الأحادية الكيانَ بقيمة واحدة فقط في أي لحظة معطاة. أمثلة ذلك: `latest_release` أو `primary_region` أو المسؤول المناوب اليوم؛ لأن بقاء إجابتين مختلفتين نشطتين معًا يُعدّ تناقضًا صريحًا.
+
+    عند وصول ادعاء جديد إلى خانة من نوع `Functional`، يفحص `bunyan-revision` جميع الادعاءات النشطة المتداخلة زمنيًا داخل الخانة نفسها. إذا تطابقت القيمة، تتعزّز الثقة عبر دالة Noisy-OR. أمّا إذا اختلفت القيمة، فيقرّر المحرّك إمّا استبدال القديم بالجديد، أو رفض الأضعف سندًا، أو فتح سجل نزاع صريح (`Contested`).
+
+    تضمن هذه القاعدة ألّا تتراكم حقائق متناقضة بصمت في الحالة الراهنة للنظام.
+
+related:
+  - canonical-claim-slot
+  - set-valued-slot
+  - supersession
+  - contested-conflict
+modules:
+  - revision
