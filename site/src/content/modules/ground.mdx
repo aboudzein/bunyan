@@ -1,0 +1,237 @@
+---
+title: "bunyan-ground: Entity, Predicate (EDC) & UTC Temporal Grounding"
+crateName: "bunyan-ground"
+description: "Inside bunyan-ground: Stage 0 ExternalKey fast-path, dual-graph homonym separation, 3-way Bayes risk gating, reversible correlation clustering, EDC canonicalization, and Allen interval grounding."
+date: 2026-12-06
+status: "live"
+repoPath: "crates/bunyan-ground"
+lang: "en"
+---
+
+import Term from '../../components/Term.astro';
+
+`bunyan-ground` is the grounding pillar in Bunyan, sitting directly upstream of [`bunyan-revision`](../revision/). Before belief revision can spot contradictions or supersede stale claims inside a <Term id="canonical-claim-slot" lang="en">canonical claim slot</Term>, incoming prose and webhooks must first agree on *which entity* they mean, *which canonical property* they address, and *what UTC time window* they span.
+
+Everything inside [`crates/bunyan-ground`](https://github.com/aboudzein/bunyan/tree/main/crates/bunyan-ground) compiles as pure zero-I/O Rust (`default = []`), separated behind <Term id="hexagonal-port" lang="en">hexagonal ports</Term> with optional <Term id="cargo-feature-flag" lang="en">Cargo feature flags</Term> enabling bundled SQLite persistence (`sqlite`) and a 6-tool stdio MCP server + agent playbook (`mcp`).
+
+---
+
+## Before the theory: a real-life example (Input → What Happens → Output)
+
+Suppose an open-source release-ops team tracks six days of automated deploys, PR threads, and incident notes inside `ScopeId("release-ops")`.
+
+<div class="example-box">
+
+**Starting state:**
+
+- Two engineers share the first name `"Alex"` (`alex-core` maintaining `repo:checkout-api`, `alex-mobile` shipping `repo:ios-sdk`).
+- Production (`checkout-prod`) and demo (`checkout-demo`) deployments share 80% of their surface characters.
+- Noisy prose includes unanchored phrases like `"yesterday"`, uncanonicalized verbs (`"migrated off"`), hedged speculation (`"might"`), and one polluted cluster mixing `"production API"` with `"sandbox endpoint"`.
+
+**Input:** Mentions and claims arrive across six days (`ScopeId("release-ops")`, UTC anchor `2026-12-04T15:00:00Z`).
+
+**What Happens:**
+
+1. **<Term id="external-key" lang="en">Stage 0 `ExternalKey` Fast-Path</Term>:** Matching `github_repo:org/checkout-api` links `"Checkout API"` and `"payment core repo"` immediately (`scorer_invoked = false`), while differing exclusive `deploy_env` values (`production` vs `demo`) block merging forever via hard `Cannot-Link` walls.
+2. **<Term id="collective-entity-resolution" lang="en">Dual-Graph Disambiguation</Term> & <Term id="bayes-risk-gate" lang="en">3-Way Bayes Risk Gate</Term>:** `ContextGraph` separates `"Alex"` on `repo:checkout-api` (`p = 0.903 >= 0.90 -> Link`) from `"Alex"` on `repo:ios-sdk` (`p = 0.332 <= 0.333 -> SpawnNew`), while bare zero-context `"Alex"` lands at `p = 0.506 -> Defer`.
+3. **<Term id="edc-canonicalization" lang="en">`EDC` Alignment</Term> & <Term id="allen-interval-algebra" lang="en">UTC / Allen Grounding</Term>:** `"migrated off aws yesterday"` canonicalizes to `cloud_provider` (<Term id="functional-slot" lang="en">`Functional`</Term>), `Polarity::Retract`, and UTC window `[2026-12-03, 2026-12-04)`, which `Meets` today's `gcp` window with zero overlap, while `Speculate` drops cleanly.
+4. **<Term id="reversible-split" lang="en">Reversible Phrase Split</Term> & <Term id="ece-calibration" lang="en">Online `ECE` Calibration</Term>:** `split_by_phrases` extracts `"sandbox endpoint"`, leaves indecisive middle prose in `ambiguous_mentions`, erects permanent `Cannot-Link` walls, and `record_feedback()` lowers post-feedback `ECE` to `0.0251`.
+
+**Exact Output:**
+
+- **0% false merges** across `checkout-prod` vs `checkout-demo` and homonymous engineers.
+- **100% split recovery** preserving uncertain middle prose cleanly rather than guessing.
+- **Clean typed `GroundedClaim`s** and `SlotSplitEvent`s ready for downstream `bunyan-revision` ingestion.
+
+</div>
+
+---
+
+## 1. Stage 0 ExternalKey Fast-Path: Never Guess What Is Already Keyed
+
+Probabilistic scorers and LLMs should never guess when deterministic identifiers exist. `bunyan-ground` puts [`external_key.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-ground/src/external_key.rs) in front of every statistical check:
+
+- **Exact `(kind, value)` match + compatible `EntityType`:** Emits an immediate deterministic `Must-Link` with zero scorer invocations (`scorer_invoked = false`).
+- **Exclusive key mismatch or `EntityType` clash:** Different values on an `exclusive` key (`deploy_env:production` vs `deploy_env:demo`) or incompatible concrete types (`Person` vs `Service`) immediately inject permanent <Term id="must-link-cannot-link" lang="en">`Cannot-Link` walls</Term>.
+- **Late internal conflict auto-split:** If a late-arriving exclusive key (`attach_external_key`) contradicts existing members inside a merged cluster, `detect_internal_cluster_conflict` automatically splits the cluster and erects permanent `Cannot-Link` walls.
+
+```mermaid
+flowchart TD
+  M["Incoming Mention + ExternalKeys"] --> S0{"Stage 0 Deterministic Check"}
+  S0 -->|"Matching (kind, value)"| ML["Instant Must-Link (0 scorer calls)"]
+  S0 -->|"Exclusive mismatch or Type clash"| CL["Inject Cannot-Link Wall + Exclude"]
+  S0 -->|"No deterministic key match"| BG["Dual-Graph Blocking + PairScorer"]
+  CL --> BG
+  BG --> GATE{"Calibrated 3-Way Bayes Gate"}
+  GATE -->|"p <= T_low"| SP["SpawnNew Entity"]
+  GATE -->|"T_low < p < T_high"| DF["Defer Provisional Entity"]
+  GATE -->|"p >= T_high"| LK["Link to Surviving Entity"]
+```
+
+---
+
+## 2. Dual Graphs: Separating Context Evidence From Mutable Clusters
+
+Building on **Bhattacharya & Getoor (2007)** <Term id="collective-entity-resolution" lang="en">collective entity resolution</Term>, `bunyan-ground` never mixes social/technical relationships with surface-string clusters inside one graph:
+
+1. **`ContextGraph`** tracks typed relational neighbors (`owns -> repo:checkout-api`, `runs_in -> cluster:eu-1`). It evaluates candidate pairs via neighborhood Jaccard and natural-log <Term id="adamic-adar" lang="en">Adamic-Adar similarity</Term> (**Adamic & Adar, 2003**), down-weighting crowded public channels:
+
+$$
+\operatorname{Jaccard}(A, B) = \frac{|A \cap B|}{|A \cup B|}, \qquad \operatorname{AA}(A, B) = \sum_{z \in A \cap B} \frac{1}{\ln(\max(\deg(z), 2))}
+$$
+
+$$
+\operatorname{AA}_{\text{norm}} = 1 - e^{-\operatorname{AA}}, \qquad s_{\text{blend}} = \alpha \, s_{\text{text}} + (1 - \alpha) \, s_{\text{graph}}
+$$
+
+When both neighborhoods are non-empty and share **zero** neighbors, a homonym penalty (`disjoint_neighbor_penalty = 0.35`) pushes identical names on separate teams safely below `T_high`.
+
+2. **`AliasGraph`** preserves every raw `Mention`, cluster assignment `MentionId -> EntityId`, signed edge weight, and hard `Must-Link` / `Cannot-Link` sets—guaranteeing every merge remains 100% auditable and reversible.
+
+<details>
+<summary>Worked numeric walkthrough (two Alexes &amp; hub downweighting)</summary>
+
+Using `GraphConfig::default()` (`alpha_text = 0.55`, `disjoint_neighbor_penalty = 0.35`) and `Standard` costs (`T_low = 0.333`, `T_high = 0.90`):
+
+1. **`"Alex"` + `repo:checkout-api` vs `alex-core` (`deg(repo:checkout-api) = 2`):**
+   - `LexicalPairScorer` gives exact alias `text_sim = 0.92`.
+   - `Jaccard = 1.0`, `AA = 1 / ln(2) = 1.4427`, `norm_aa = 1 - exp(-1.4427) = 0.7637`.
+   - `graph_sim = 0.5 * 1.0 + 0.5 * 0.7637 = 0.8818`.
+   - `blended = 0.55 * 0.92 + 0.45 * 0.8818 = 0.9028 >= 0.90` $\implies$ **`Link`**.
+2. **`"Alex"` + `repo:ios-sdk` vs `alex-core` (disjoint neighbor):**
+   - `shared_neighbors = []`, `graph_sim = 0.0`.
+   - Unpenalized `0.55 * 0.92 = 0.506`, multiplied by `1 - 0.35 = 0.65` gives `0.3289 <= 0.333` $\implies$ **`SpawnNew`**.
+3. **Bare `"Alex"` (zero neighbors):**
+   - Disjoint penalty does not trigger because mention has zero neighbors, yielding `0.55 * 0.92 = 0.506` inside `(0.333, 0.90)` $\implies$ **`Defer`**.
+4. **Hub downweighting (`#general`, `deg = 20` vs `repo:checkout-api`, `deg = 2`):**
+   - Rare repo contributes `1 / ln(2) = 1.4427`; 20-member channel contributes `1 / ln(20) = 0.3338` (over **4x** weaker).
+
+*(Every figure above is verified in [`examples/walkthrough.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-ground/examples/walkthrough.rs) and [`tests/invariants.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-ground/tests/invariants.rs).)*
+
+</details>
+
+<details>
+<summary>Practice check</summary>
+
+Two mentions both labeled `"Alex"` interact only in `#general` (`deg = 50`, no shared code repos), giving `Jaccard = 0.25` and `text_sim = 0.92`. Does the gate auto-link them under `Standard` (`T_high = 0.90`)?
+
+<details>
+<summary>Reveal solution</summary>
+
+**No — it safely `Defer`s.** Here `AA = 1 / ln(50) = 0.2556`, `norm_aa = 1 - exp(-0.2556) = 0.2256`, `graph_sim = 0.5 * (0.25 + 0.2256) = 0.2378`, so `blended = 0.55 * 0.92 + 0.45 * 0.2378 = 0.6130`. Because `0.333 < 0.6130 < 0.90`, `bunyan-ground` holds it in `Defer` rather than letting a noisy chat room cause a false merge.
+
+</details>
+
+</details>
+
+---
+
+## 3. Calibrated 3-Way Bayes Risk Gate & Online `ECE`
+
+Extending **Fellegi & Sunter (1969)** with an explicit `Defer` action under asymmetric error costs—$C_{FM}$ (false merge), $C_{FS}$ (false split), $C_D$ (defer)—yields expected losses:
+
+$$
+R(\text{Link} \mid p) = (1 - p)\,C_{FM}, \qquad R(\text{Defer}) = C_D, \qquad R(\text{Spawn} \mid p) = p\,C_{FS}
+$$
+
+Equating neighboring risks yields the exact closed-form <Term id="bayes-risk-gate" lang="en">3-way Bayes risk cutoffs</Term> (and algebraic 2-way collapse when $T_{\text{low}} \ge T_{\text{high}}$):
+
+$$
+T_{\text{low}} = \frac{C_D}{C_{FS}}, \qquad T_{\text{high}} = 1 - \frac{C_D}{C_{FM}}, \qquad T^* = \frac{C_{FM}}{C_{FM} + C_{FS}}
+$$
+
+| Preset | $C_{FM}$ | $C_{FS}$ | $C_D$ | $T_{\text{low}}$ | $T_{\text{high}}$ | Intended Workload |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| `Critical` | `100.0` | `5.0` | `2.0` | `0.400` | `0.980` | High-stakes identity, security, production keys |
+| `Standard` | `20.0` | `6.0` | `2.0` | `0.333` | `0.900` | Default engineering & release operations |
+| `Casual` | `8.0` | `4.0` | `2.0` | `0.500` | `0.750` | Low-stakes exploratory notes |
+
+Because raw matchers are often overconfident, `CalibrationState` bins verified labels from `record_feedback()` into 10 intervals to track <Term id="ece-calibration" lang="en">Expected Calibration Error (`ECE`)</Term> and fit online Platt logit parameters $(T, b)$, while gently raising $C_{FM}$ or $C_{FS}$ after confirmed errors:
+
+$$
+\operatorname{ECE} = \sum_{b=1}^{10} \frac{|B_b|}{N} \, \left|\operatorname{acc}(B_b) - \operatorname{conf}(B_b)\right|, \qquad p_{\text{cal}} = \sigma\!\left(\frac{\operatorname{logit}(p_{\text{raw}}) + b}{T}\right)
+$$
+
+<details>
+<summary>Practice check: 2-way collapse calculation</summary>
+
+Suppose an automated pipeline configures `C_FM = 12.0`, `C_FS = 4.0`, and `C_D = 5.0` (deferring is very expensive). What happens to `T_low`, `T_high`, and the active decision cutoff?
+
+<details>
+<summary>Reveal solution</summary>
+
+`raw_low = 5.0 / 4.0 = 1.25` and `raw_high = 1 - 5.0 / 12.0 = 0.583`. Because `raw_low >= raw_high`, `Defer` is never Bayes-optimal (`two_way_collapsed = true`), and the gate collapses cleanly to `T* = 12.0 / (12.0 + 4.0) = 0.75`.
+
+</details>
+
+</details>
+
+---
+
+## 4. Reversible Correlation Clustering (`Must-Link`, `Cannot-Link`, & Splits)
+
+Instead of collapsing surface mentions into one irreversible summary string, `bunyan-ground` models clusters as <Term id="correlation-clustering" lang="en">Correlation Clustering</Term> (**Bansal, Blum & Chawla, 2004**; **Gruenheid, Dong & Srivastava, 2014**) minimizing signed disagreement cost under hard <Term id="must-link-cannot-link" lang="en">`Must-Link` and `Cannot-Link` constraints</Term> (**Wagstaff et al., 2001**):
+
+$$
+\operatorname{Cost}(C) = \sum_{w_{uv} > 0,\, C(u) \neq C(v)} w_{uv} + \sum_{w_{uv} < 0,\, C(u) = C(v)} |w_{uv}|
+$$
+
+When an upstream error pollutes an entity cluster, calling `split_by_phrases(keep_phrases, split_phrases)` executes a <Term id="reversible-split" lang="en">reversible cluster split</Term> in four crisp steps:
+
+1. Matches `keep_phrases` and `split_phrases` directly onto anchors inside the cluster (`0` scorer calls) and expands `Must-Link` closures (`0` scorer calls).
+2. Partitions members with decisive signed `AliasGraph` edges (`0` scorer calls).
+3. Invokes `PairScorer` **only** on remaining un-scored prose mentions, sending indecisive middle-zone items into `ambiguous_mentions` via the 3-way gate instead of guessing.
+4. Migrates affected `GroundedClaim`s, injects permanent `Cannot-Link` walls between every `(retained, moved)` pair plus `(source_entity, new_entity)`, and emits a typed `SlotSplitEvent`.
+
+---
+
+## 5. `EDC` Predicate Alignment, Polarity Gate, & UTC / Allen Temporal Grounding
+
+Following **Zhang & Soh (2024, EMNLP)** (`EDC`) and **Vashishth et al. (2018, CESI)**, every open verb runs through <Term id="edc-canonicalization" lang="en">Extract → Define → Canonicalize (`EDC`)</Term> against the scope's live attribute registry:
+
+$$
+S_{\text{pred}} = 0.6 \cdot s_{\text{sem}} + 0.4 \cdot \operatorname{compat}_{\text{dom}}
+$$
+
+- **Cardinality lock & domain guards:** Matching entries inherit their immutable multiplicity (<Term id="functional-slot" lang="en">`Functional`</Term> or <Term id="set-valued-slot" lang="en">`SetValued`</Term>), while incompatible `domain_types` prevent `"runs on"` on a `Person` from colliding with `cloud_provider`.
+- **Polarity gating:** `Polarity::Retract` becomes `ClaimAction::Retract` so downstream revision withdraws `"aws"`, while `Polarity::Speculate` (`"might move to azure"`) lands in `filtered_speculations` without touching live beliefs.
+- **Deterministic UTC & <Term id="allen-interval-algebra" lang="en">Allen's Interval Algebra</Term>:** Relative expressions (`"yesterday"`, `"today"`, `"tomorrow"`, `"N days ago"`, `"last <weekday>"`, `"two <weekday>s ago"`, `"until <date>"`, `"for N hours on <date>"`) anchor deterministically into half-open UTC `[start, end)` intervals (`86_400 s/day`, Howard Hinnant civil calendar math) and classify into all **13 mutually exclusive Allen (1983) relations**, where adjacent transitions (`Meets`) share strictly zero overlap:
+
+$$
+\operatorname{overlaps}(a, b) \iff \left(a_{\text{start}} < b_{\text{end}}\right) \land \left(b_{\text{start}} < a_{\text{end}}\right)
+$$
+
+---
+
+## 6. Cargo Feature Architecture, MCP Tools, & Honest Failure Boundaries
+
+| Feature | Included Components | Dependencies Added |
+| --- | --- | --- |
+| `default = []` | Pure zero-I/O core (`Stage 0`, dual graphs, 3-way gate, clustering, `EDC`, UTC/Allen, `InMemoryGroundStore`) | `serde`, `thiserror` only |
+| `sqlite` | `SqliteGroundStore` (`WAL`, foreign keys, `schema_migrations`, `(scope, ...)` tenant isolation) | `rusqlite` (`bundled`), `serde_json` |
+| `mcp` | `sqlite` + `bunyan-ground-mcp` stdio JSON-RPC 2.0 server (`6` tools) + [`plugin/`](https://github.com/aboudzein/bunyan/tree/main/crates/bunyan-ground/plugin) | Same as `sqlite` |
+
+Exposed MCP tools: `ground_ingest`, `ground_split`, `ground_merge`, `ground_feedback`, `ground_lookup`, `ground_inspect`.
+
+**Honest failure boundaries:**
+- Offline `LexicalPairScorer` and `LexicalPredicateMatcher` cover lexical, trigram, environment-clash, and alias matching; paraphrased synonyms across distinct vocabularies rely on plugging custom embedding/LLM adapters behind `PairScorer` and `PredicateMatcher`.
+- Isolated uncontextualized pronouns (`"it"`) stay safely in `Defer` until co-occurrence or `record_feedback` anchors them.
+- Date-only relative expressions resolve strictly in **UTC**; callers operating in regional calendars must anchor local times to UTC up front.
+
+---
+
+## Reading the Crate & Citations
+
+| Step | File | Role |
+| --- | --- | --- |
+| 1 | [`src/mention.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-ground/src/mention.rs) | `ScopeId`, `EntityId`, `MentionId`, `ExternalKey`, `Mention`, `RawClaim`, `Polarity`, `Cardinality`, UTC `Timestamp` |
+| 2 | [`src/ports.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-ground/src/ports.rs) | `MentionExtractor`, `PairScorer`, `PredicateMatcher` + zero-I/O baseline ports |
+| 3 | [`src/external_key.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-ground/src/external_key.rs) | Stage 0 `ExternalKey` & `EntityType` fast-path + automatic late conflict splitting |
+| 4 | [`src/graph.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-ground/src/graph.rs) | Dual `ContextGraph` (blocking, Jaccard, `Adamic-Adar`) & `AliasGraph` |
+| 5 | [`src/gate.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-ground/src/gate.rs) | Closed-form 3-way Bayes gate, `DecisionReceipt`, & online `ECE` calibration |
+| 6 | [`src/cluster.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-ground/src/cluster.rs) | Reversible correlation clustering (`Cost(C)`, `plan_merge`, `plan_split_*`) |
+| 7 | [`src/predicate.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-ground/src/predicate.rs) | 3-stage `EDC` alignment, cardinality lock, & polarity gate |
+| 8 | [`src/temporal.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-ground/src/temporal.rs) | Deterministic UTC anchoring & all 13 Allen interval relations |
+| 9 | [`src/handshake.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-ground/src/handshake.rs) | Typed downstream handshake (`GroundedClaim`, `SlotMergeEvent`, `SlotSplitEvent`) |
+| 10 | [`src/store.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-ground/src/store.rs) & [`src/engine.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-ground/src/engine.rs) | `GroundStore`, `InMemoryGroundStore`, & `GroundEngine` façade |
+| — | [`tests/benchmark.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-ground/tests/benchmark.rs) | 32 adversarial multi-day scenarios (`0%` hard false merges, `100%` split recovery) |

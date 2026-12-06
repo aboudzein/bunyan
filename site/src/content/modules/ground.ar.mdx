@@ -1,0 +1,236 @@
+---
+title: "bunyan-ground: توحيد الكيانات والصفات (EDC) وتثبيت الزمن بتوقيت UTC"
+crateName: "bunyan-ground"
+description: "شرح مبسّط لحزمة bunyan-ground: ربط المفاتيح الحتمي، رسم السياق والمرادفات، بوابة بايز الثلاثية، الانقسام القابل للتراجع، توحيد الأفعال EDC، وجبر الفترات الزمنية."
+date: 2026-12-06
+status: "live"
+repoPath: "crates/bunyan-ground"
+lang: "ar"
+---
+
+import Term from '../../components/Term.astro';
+
+حزمة `bunyan-ground` هي الركن الخاص **بالتوحيد والتثبيت** داخل «بُنيان»، وتقف مباشرة قبل حزمة المراجعة [`bunyan-revision`](../revision/). فقبل أن يكتشف النظام أي تناقض بين حقيقتين داخل <Term id="canonical-claim-slot" lang="ar">عنوان المعلومة الموحّد (`SlotKey`)</Term>، لا بد أن تتفق كل الجمل الواردة على ثلاثة أمور واضحة: **من** هو الشيء المقصود، **وما** اسم الصفة الموحّد، **وما** الفترة الزمنية الدقيقة بتوقيت `UTC` (التوقيت العالمي).
+
+كل الشيفرة في [`crates/bunyan-ground`](https://github.com/aboudzein/bunyan/tree/main/crates/bunyan-ground) مبنية بلغة Rust صافية بلا أي اتصال شبكة أو ملفات (`default = []`: البناء الافتراضي الخفيف)، ومعها <Term id="hexagonal-port" lang="ar">واجهات فصل سداسية (`Hexagonal Ports`)</Term> و<Term id="cargo-feature-flag" lang="ar">خيارات تفعيل اختيارية</Term> تفتح قاعدة بيانات `SQLite` (ملف محلي) وخادم `MCP` (أدوات ربط للوكلاء عبر `stdio`) عند الحاجة.
+
+---
+
+## قبل النظرية: مثال من الواقع (المدخل ← ماذا يحدث ← المخرج)
+
+تخيّل فريق برمجة مفتوح المصدر يتابع ٦ أيام من النشر والتعديلات والملاحظات داخل مساحة عمل واحدة `ScopeId("release-ops")`.
+
+<div class="example-box">
+
+**الوضع قبل التشغيل:**
+
+- مهندسان يحملان الاسم الأول نفسه `"Alex"` (`alex-core` يدير مستودع `repo:checkout-api`، و`alex-mobile` يطوّر تطبيق `repo:ios-sdk`).
+- خدمتان تتشابه حروفهما بنسبة ٨٠٪: `checkout-prod` (خادم الإنتاج الفعلي) و`checkout-demo` (الخادم التجريبي).
+- تصل نصوص غير مرتّبة فيها عبارات نسبية مثل `"yesterday"` (أمس)، وأفعال مختلفة مثل `"migrated off"` (انتقل عن)، وتخمينات مثل `"might"` (ربّما)، ومجموعة مختلطة عن طريق الخطأ جمعت `"production API"` (واجهة الإنتاج) مع `"sandbox endpoint"` (نقطة التجربة).
+
+**المدخل:** إشارات وحقائق متفرقة تصل عبر ٦ أيام داخل `ScopeId("release-ops")` (مع تاريخ مرجعي `2026-12-04T15:00:00Z`).
+
+**ماذا يحدث (٤ خطوات واضحة):**
+
+1. **<Term id="external-key" lang="ar">المرحلة صفر بالمفاتيح الخارجية (`ExternalKey`)</Term>:** تطابق `github_repo:org/checkout-api` يربط `"Checkout API"` و`"payment core repo"` فورًا بدون أي استدعاء لنموذج تقييم (`scorer_invoked = false`)؛ بينما اختلاف القيمة الحصرية `deploy_env` (`production` مقابل `demo`) يرفع جدار <Term id="must-link-cannot-link" lang="ar">منع دائم (`Cannot-Link`)</Term> يحظر دمجهما للأبد.
+2. **<Term id="collective-entity-resolution" lang="ar">فصل الأسماء عبر الشبكة</Term> و<Term id="bayes-risk-gate" lang="ar">بوابة بايز الثلاثية (`3-Way Bayes Gate`)</Term>:** يفصل رسم السياق `ContextGraph` بين `"Alex"` المرتبط بمستودع الدفع (`p = 0.903 >= 0.90 -> Link`) و`"Alex"` المرتبط بتطبيق الجوال (`p = 0.332 <= 0.333 -> SpawnNew`)، أمّا ذكر `"Alex"` وحدها بلا سياق فيحصل على `p = 0.506` ويدخل حالة تأجيل آمنة `Defer`.
+3. **<Term id="edc-canonicalization" lang="ar">توحيد الصفة بحلقة `EDC`</Term> و<Term id="allen-interval-algebra" lang="ar">تثبيت الزمن (`UTC` وجبر ألين)</Term>:** تتحول عبارة `"migrated off aws yesterday"` إلى الصفة الموحّدة `cloud_provider` (<Term id="functional-slot" lang="ar">خانة بقيمة واحدة فقط</Term>)، وبأمر سحب `Polarity::Retract`، وللفترة `[2026-12-03, 2026-12-04)` التي تلاصق (`Meets`) فترة اليوم لـ `gcp` بتداخل صفر؛ بينما يُحذف أي تخمين `Speculate` تلقائيًا.
+4. **<Term id="reversible-split" lang="ar">الانقسام القابل للتراجع (`split_by_phrases`)</Term> و<Term id="ece-calibration" lang="ar">المعايرة التلقائية (`ECE`)</Term>:** يفصل `split_by_phrases` إشارات `"sandbox endpoint"` وحدها، ويضع الجمل الرمادية غير المحسومة في `ambiguous_mentions` (إشارات غامضة)، ويبني جدار `Cannot-Link`، ثم يخفض `record_feedback()` خطأ المعايرة `ECE` إلى `0.0251`.
+
+**المخرج الدقيق:**
+
+- **٠٪ دمج خاطئ** بين بيئة الإنتاج وبيئة التجربة أو بين المهندسَين المتشابهين بالاسم.
+- **١٠٠٪ استعادة نظيفة** عند تصحيح مجموعة مختلطة مع الحفاظ على الجمل الغامضة بدون تخمين.
+- **حقائق `GroundedClaim` موحّدة** وإشعارات انقسام `SlotSplitEvent` جاهزة مباشرة لمحرك المراجعة `bunyan-revision`.
+
+</div>
+
+---
+
+## ١. المرحلة صفر (`Stage 0 ExternalKey`): لا تخمّن ما دمت تملك مفتاحًا رسميًا
+
+التخمين الإحصائي أو الذكاء الاصطناعي بطيء وعرضة لأخطاء تشابه الحروف. لذلك تبدأ [`external_key.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-ground/src/external_key.rs) قبل كل الحسابات الأخرى:
+
+- **تطابق `(kind, value)` + توافق نوع الكيان `EntityType`:** ربط فوري ومؤكّد (`Must-Link`) من دون استدعاء أي مُقيّم (`scorer_invoked = false`).
+- **تعارض مفتاح حصري أو نوع الكيان:** اختلاف القيمة في مفتاح `exclusive` (مثل بيئة `production` مقابل `demo`) أو تعارض نوع الكيان (مثل `Person` إنسان مقابل `Service` خدمة برمجية) يضع فورًا قيد <Term id="must-link-cannot-link" lang="ar">منع دائم (`Cannot-Link`)</Term>.
+- **كشف التعارض المتأخر تلقائيًا:** لو وصل مفتاح حصري متأخر عبر `attach_external_key` يكشف تناقضًا داخل مجموعة سبق دمجها، يقسمها المحرك تلقائيًا ويفصل المتعارضين بجدار دائم.
+
+```mermaid
+flowchart TD
+  M["Incoming Mention + ExternalKeys"] --> S0{"Stage 0 Deterministic Check"}
+  S0 -->|"Matching (kind, value)"| ML["Instant Must-Link (0 scorer calls)"]
+  S0 -->|"Exclusive mismatch or Type clash"| CL["Inject Cannot-Link Wall + Exclude"]
+  S0 -->|"No deterministic key match"| BG["Dual-Graph Blocking + PairScorer"]
+  CL --> BG
+  BG --> GATE{"Calibrated 3-Way Bayes Gate"}
+  GATE -->|"p <= T_low"| SP["SpawnNew Entity"]
+  GATE -->|"T_low < p < T_high"| DF["Defer Provisional Entity"]
+  GATE -->|"p >= T_high"| LK["Link to Surviving Entity"]
+```
+
+---
+
+## ٢. الرسمان المنفصلان: فصل روابط السياق عن مجموعات المرادفات
+
+استنادًا إلى نموذج <Term id="collective-entity-resolution" lang="ar">تمييز الكيانات الجماعي عبر الشبكة</Term> (**باتاشاريا وغيتور 2007**)، تفصل `bunyan-ground` العمل بين رسمين مستقلين:
+
+١. **رسم السياق والعلاقات (`ContextGraph`):** يسجّل من يعمل مع من ومن يشغّل أي خدمة (`owns -> repo:checkout-api`). ويقيس التقارب بين الجيران بنسبة **Jaccard** (نسبة المشترك على الكل) ومعامل <Term id="adamic-adar" lang="ar">أداميك-أدار (`Adamic-Adar`)</Term> (**أداميك وأدار 2003**) الذي يعطي وزنًا كبيرًا للرابط النادر ويخفف أثر القنوات العامة المزدحمة:
+
+$$
+\operatorname{Jaccard}(A, B) = \frac{|A \cap B|}{|A \cup B|}, \qquad \operatorname{AA}(A, B) = \sum_{z \in A \cap B} \frac{1}{\ln(\max(\deg(z), 2))}
+$$
+
+$$
+\operatorname{AA}_{\text{norm}} = 1 - e^{-\operatorname{AA}}, \qquad s_{\text{blend}} = \alpha \, s_{\text{text}} + (1 - \alpha) \, s_{\text{graph}}
+$$
+
+وإذا امتلك الطرفان جيرانًا واضحين بدون أي نقطة التقاء مشتركة، تُخصم عقوبة تباعد (`0.35`) فتمنع تشابه الحروف من دمج شخصين في فريقين مختلفين.
+
+٢. **رسم المرادفات (`AliasGraph`):** يحفظ كل إشارة خام وصلت، ووزن الروابط الموجبة والسالبة، وقيود `Must-Link` و`Cannot-Link` حتى نتمكن دائمًا من مراجعة أي قرار أو عكسه بدقة.
+
+<details>
+<summary>مثال عملي بالأرقام (تفريق أحمد/أليكس وقنوات الدردشة العامة)</summary>
+
+بالإعداد القياسي (`alpha_text = 0.55`, `disjoint_neighbor_penalty = 0.35`, `T_low = 0.333`, `T_high = 0.90`):
+
+1. **`"Alex"` مع `repo:checkout-api` أمام `alex-core` (درجة المستودع `deg = 2`):**
+   - تشابه الاسم المطابق `text_sim = 0.92`.
+   - `Jaccard = 1.0`، و`AA = 1 / ln(2) = 1.4427`، والتطبيع `norm_aa = 0.7637`.
+   - تشابه الشبكة `graph_sim = 0.5 * 1.0 + 0.5 * 0.7637 = 0.8818`.
+   - النتيجة الممزوجة `0.55 * 0.92 + 0.45 * 0.8818 = 0.9028 >= 0.90` $\implies$ **ربط فوري (`Link`)**.
+2. **`"Alex"` مع `repo:ios-sdk` أمام `alex-core` (لا يوجد أي جار مشترك):**
+   - بعد عقوبة الاختلاف (`0.506 * 0.65`) تصبح النتيجة `0.3289 <= 0.333` $\implies$ **كيان جديد (`SpawnNew`)**.
+3. **`"Alex"` بدون أي جيران:**
+   - لا تطبق عقوبة الاختلاف لأن المعلومة ناقصة، فتقف النتيجة عند `0.506` بين الحدَّين $\implies$ **تأجيل آمن (`Defer`)**.
+4. **أثر القناة العامة `#general` (`deg = 20`) مقابل مستودع خاص (`deg = 2`):**
+   - المستودع الخاص يعطي `1.4427`، بينما القناة المزدحمة تعطي `1 / ln(20) = 0.3338` (أقل من الرُبع!).
+
+*(كل هذه الأرقام مُتحقّقة داخل [`examples/walkthrough.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-ground/examples/walkthrough.rs) و[`tests/invariants.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-ground/tests/invariants.rs).)*
+
+</details>
+
+<details>
+<summary>جرّب بنفسك</summary>
+
+إشارتان باسم `"Alex"` اشتركتا فقط في غرفة دردشة عامة فيها ٥٠ شخصًا (`deg = 50`) بدون أي مستودع مشترك، فكانت `Jaccard = 0.25` و`text_sim = 0.92`. هل يدمجهما المحرك تلقائيًا؟
+
+<details>
+<summary>اكشف الإجابة والشرح</summary>
+
+**لا — يؤجّلهما المحرك (`Defer`) بأمان.** قيمة `AA = 1 / ln(50) = 0.2556`، والتطبيع `0.2256`، وتشابه الشبكة `0.2378`، وبالتالي المزيج `0.55 * 0.92 + 0.45 * 0.2378 = 0.6130`. هذا الرقم يقع داخل منطقة التأجيل `(0.333, 0.90)` فيحمي الذاكرة من الدمج المتسرّع.
+
+</details>
+
+</details>
+
+---
+
+## ٣. بوابة مخاطرة بايز الثلاثية والمعايرة التلقائية (`ECE`)
+
+توسيعًا لنموذج **فيليغي وسونتر (1969)** بإضافة قرار ثالث هو **التأجيل (`Defer`)**، نزن ثلاث تكاليف مختلفة: تكلفة الدمج الخاطئ $C_{FM}$، وتكلفة الفصل الخاطئ $C_{FS}$، وتكلفة التأجيل $C_D$:
+
+$$
+R(\text{Link} \mid p) = (1 - p)\,C_{FM}, \qquad R(\text{Defer}) = C_D, \qquad R(\text{Spawn} \mid p) = p\,C_{FS}
+$$
+
+وبحساب تقاطع المخاطر نحصل مباشرة على حدود <Term id="bayes-risk-gate" lang="ar">بوابة بايز الثلاثية</Term> (مع تحوّلها تلقائيًا إلى حد ثنائي $T^*$ لو كان التأجيل مكلفًا جدًا):
+
+$$
+T_{\text{low}} = \frac{C_D}{C_{FS}}, \qquad T_{\text{high}} = 1 - \frac{C_D}{C_{FM}}, \qquad T^* = \frac{C_{FM}}{C_{FM} + C_{FS}}
+$$
+
+| ملف التكلفة | $C_{FM}$ | $C_{FS}$ | $C_D$ | $T_{\text{low}}$ | $T_{\text{high}}$ | متى نستخدمه؟ |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| `Critical` (حرج) | `100.0` | `5.0` | `2.0` | `0.400` | `0.980` | مفاتيح الإنتاج والهويات والأمان الحرج |
+| `Standard` (قياسي) | `20.0` | `6.0` | `2.0` | `0.333` | `0.900` | الاستخدام الهندسي اليومي المعتدل |
+| `Casual` (خفيف) | `8.0` | `4.0` | `2.0` | `0.500` | `0.750` | الملاحظات السريعة منخفضة الخطورة |
+
+ولأن المقيّمات النصية تميل أحيانًا للمبالغة في الثقة، تراقب `CalibrationState` قياس <Term id="ece-calibration" lang="ar">خطأ المعايرة المتوقّع (`ECE`)</Term> عبر ١٠ سلال احتمالية وتضبط معاملات **Platt scaling** $(T, b)$ وترفع كلفة الخطأ تلقائيًا مع كل تصحيح عبر `record_feedback()`:
+
+$$
+\operatorname{ECE} = \sum_{b=1}^{10} \frac{|B_b|}{N} \, \left|\operatorname{acc}(B_b) - \operatorname{conf}(B_b)\right|, \qquad p_{\text{cal}} = \sigma\!\left(\frac{\operatorname{logit}(p_{\text{raw}}) + b}{T}\right)
+$$
+
+<details>
+<summary>جرّب بنفسك: متى تختفي منطقة التأجيل؟</summary>
+
+لو وضعنا `C_FM = 12.0` و`C_FS = 4.0` و`C_D = 5.0` (تكلفة التأجيل أعلى من الخطأ نفسه)، كم يكون حد القرار الفعّال؟
+
+<details>
+<summary>اكشف الإجابة والشرح</summary>
+
+هنا `raw_low = 5.0 / 4.0 = 1.25` و`raw_high = 1 - 5.0 / 12.0 = 0.583`. لأن `raw_low >= raw_high`، يختفي التأجيل وتعمل البوابة بحد ثنائي واحد `T* = 12.0 / (12.0 + 4.0) = 0.75`.
+
+</details>
+
+</details>
+
+---
+
+## ٤. التجميع الترابطي القابل للتراجع (`Must-Link` و`Cannot-Link` والانقسام)
+
+اعتمادًا على <Term id="correlation-clustering" lang="ar">التجميع الترابطي الموقّع</Term> (**بانسال وبلوم وتشاوْلا 2004**؛ **غروينهيد وآخرون 2014**) مع قيود <Term id="must-link-cannot-link" lang="ar">الإلزام والمنع</Term> (**واغستاف وآخرون 2001**)، تُقلّل المجموعات دالة التناقض:
+
+$$
+\operatorname{Cost}(C) = \sum_{w_{uv} > 0,\, C(u) \neq C(v)} w_{uv} + \sum_{w_{uv} < 0,\, C(u) = C(v)} |w_{uv}|
+$$
+
+وعند اكتشاف مجموعة مختلطة بالخطأ، ينفّذ `split_by_phrases(keep_phrases, split_phrases)` <Term id="reversible-split" lang="ar">انقسامًا قابلًا للتراجع</Term> بأربع خطوات دقيقة:
+
+١. يربط عبارات التثبيت `keep_phrases` و`split_phrases` مع مرافقات `Must-Link` **بصفر** استدعاء للمقيّم.
+٢. يفرز أي إشارات تملك أوزان `AliasGraph` حاسمة **بصفر** استدعاء للمقيّم.
+٣. يستدعي `PairScorer` **فقط** على الجمل النصية غير المحسومة، ويرفع أي جملة في المنتصف إلى `ambiguous_mentions` بدل التخمين.
+٤. ينقل الحقائق التابعة `GroundedClaim` ويزرع جدران `Cannot-Link` دائمة تمنع عودة الدمج، ويصدر إشعار `SlotSplitEvent`.
+
+---
+
+## ٥. توحيد الصفات (`EDC`) وبوابة النفي، وحساب الزمن بـ `UTC` وجبر ألين
+
+وفق ورقة <Term id="edc-canonicalization" lang="ar">حلقة `EDC` (استخرج ← عرّف ← وحّد)</Term> (**تشانغ وسوه 2024**) و`CESI` (**فاشيشث وآخرون 2018**)، يطابق كل فعل غير موحّد سجلّ الخصائص الحي عبر:
+
+$$
+S_{\text{pred}} = 0.6 \cdot s_{\text{sem}} + 0.4 \cdot \operatorname{compat}_{\text{dom}}
+$$
+
+- **قفل نوع الخانة وحماية المجال:** تحتفظ الصفات المطابَقة بنوع تعدّدها المثبّت (<Term id="functional-slot" lang="ar">قيمة واحدة `Functional`</Term> أو <Term id="set-valued-slot" lang="ar">مجموعة قيم `SetValued`</Term>)، ويمنع فحص `domain_types` ربط صفة خوادم `cloud_provider` بشخص `Person`.
+- **تصفية الإثبات والنفي والتخمين:** تتحوّل `Polarity::Retract` إلى `ClaimAction::Retract` لإلغاء الحقيقة السابقة (`aws`)، بينما تسقط الجمل التخمينية `Polarity::Speculate` قبل تعديل الذاكرة.
+- **التوقيت الحتمي و<Term id="allen-interval-algebra" lang="ar">جبر الفترات الزمنية لألين</Term>:** تتحوّل العبارات النسبية (`"yesterday"`, `"today"`, `"tomorrow"`, `"N days ago"`, `"last <weekday>"`, `"two <weekday>s ago"`, `"until <date>"`, `"for N hours on <date>"`) إلى فترات نصف مفتوحة `[start, end)` بتوقيت `UTC`، وتُصنّف بدقة ضمن علاقات ألين (1983) الـ ١٣ بحيث لا تتداخل الفترات المتجاورة (`Meets`):
+
+$$
+\operatorname{overlaps}(a, b) \iff \left(a_{\text{start}} < b_{\text{end}}\right) \land \left(b_{\text{start}} < a_{\text{end}}\right)
+$$
+
+---
+
+## ٦. خيارات التفعيل في Cargo، وأدوات `MCP`، وحدود الدقة الصريحة
+
+| خيار التفعيل | ما يضيفه داخل الحزمة | المكتبات المضافة |
+| --- | --- | --- |
+| `default = []` | النواة الصافية كاملة (`Stage 0`، الرسمان، بوابة بايز، التجميع، `EDC`، الزمن، والذاكرة) | `serde` و`thiserror` فقط |
+| `sqlite` | `SqliteGroundStore` (`WAL`، قيود المفاتيح، `schema_migrations`، وعزل المستأجرين) | `rusqlite` (`bundled`) و`serde_json` |
+| `mcp` | `sqlite` + خادم `bunyan-ground-mcp` (`6` أدوات عبر `stdio JSON-RPC 2.0`) ودليل [`plugin/`](https://github.com/aboudzein/bunyan/tree/main/crates/bunyan-ground/plugin) | نفس `sqlite` |
+
+الأدوات الستّ المكشوفة للوكلاء: `ground_ingest`، و`ground_split`، و`ground_merge`، و`ground_feedback`، و`ground_lookup`، و`ground_inspect`.
+
+**حدود الصراحة الهندسية (متى نحتاج مكمّلات خارجية؟):**
+- المطابقات الافتراضية (`LexicalPairScorer` و`LexicalPredicateMatcher`) تعتمد على تطابق النصوص والحروف وحماية البيئة، أمّا فهم الاستعارات اللغوية أو المرادفات البعيدة فيعتمد على توصيل محوّل التضمينات (`embeddings`) أو نموذج لغوي خلف `PairScorer` و`PredicateMatcher`.
+- الضمائر المعزولة بدون سياق (`"هو"` أو `"ذلك الخادم"`) تبقى في حالة `Defer` حتى يصل سياق إضافي أو تأكيد بشري.
+- التواريخ المجرّدة تُحسب بتوقيت `UTC`؛ وأي تطبيق يعتمد توقيتًا محليًا عليه التحويل إلى `UTC` قبل الإدخال.
+
+---
+
+## خريطة قراءة الشيفرة والمراجع
+
+| الخطوة | الملف | الدور |
+| --- | --- | --- |
+| ١ | [`src/mention.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-ground/src/mention.rs) | المعرّفات الموحّدة، المفاتيح الخارجية، الإشارات، الأقطاب، وتقويم `Timestamp` |
+| ٢ | [`src/ports.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-ground/src/ports.rs) | واجهات `MentionExtractor` و`PairScorer` و`PredicateMatcher` والمنفّذات الحتمية |
+| ٣ | [`src/external_key.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-ground/src/external_key.rs) | بوابة المرحلة صفر `ExternalKey` + الانقسام التلقائي عند تضارب مفتاح حصري |
+| ٤ | [`src/graph.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-ground/src/graph.rs) | رسم السياق `ContextGraph` (`Jaccard` و`Adamic-Adar`) ورسم المرادفات `AliasGraph` |
+| ٥ | [`src/gate.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-ground/src/gate.rs) | بوابة بايز الثلاثية وإيصالات القرار ومعايرة `ECE` الحية |
+| ٦ | [`src/cluster.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-ground/src/cluster.rs) | التجميع الترابطي القابل للتراجع وخطط الدمج والفصل بالعبارات |
+| ٧ | [`src/predicate.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-ground/src/predicate.rs) | حلقة `EDC` وقفل نوع الخانة وتصفية التخمينات |
+| ٨ | [`src/temporal.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-ground/src/temporal.rs) | تثبيت العبارات النسبية بتوقيت `UTC` وعلاقات ألين الـ ١٣ |
+| ٩ | [`src/handshake.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-ground/src/handshake.rs) | عقود الربط النظيفة مع `bunyan-revision` (`GroundedClaim`, `SlotSplitEvent`) |
+| ١٠ | [`src/store.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-ground/src/store.rs) و[`src/engine.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-ground/src/engine.rs) | منفذ التخزين `GroundStore`، والمخزن بالذاكرة، وواجهة المحرّك الكاملة `GroundEngine` |
+| — | [`tests/benchmark.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-ground/tests/benchmark.rs) | ٣٢ اختبارًا عدائيًا (٠٪ دمج خاطئ للمفاتيح المحظورة و١٠٠٪ نجاح الفصل) |

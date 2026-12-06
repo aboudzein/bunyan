@@ -1,0 +1,24 @@
+en:
+  title: "Collective Entity Resolution"
+  short_intuition: "Resolving ambiguous mentions not from their isolated spelling alone, but from the shared neighborhood of entities they interact with."
+  real_life_example: "Two mentions both spelled `'Alex'` separate cleanly when one connects to `repo:checkout-api` and the other connects to `repo:ios-sdk`."
+  full_explanation: |
+    Introduced formally by **Bhattacharya & Getoor (2007)**, collective entity resolution recognizes that surface strings like `"Alex"` or `"gateway"` carry tiny signal in isolation compared to the relational edges around them.
+
+    `bunyan-ground` separates a **Context/Relation Graph** (`ContextGraph`, tracking typed neighbor links like `owns -> repo:checkout-api`) from the **Alias Graph** (`AliasGraph`, tracking surface mention clusters). Candidate blocking, neighborhood Jaccard, natural-log `Adamic-Adar`, and a disjoint-neighbor homonym penalty blend cleanly with lexical similarity via `alpha * text + (1 - alpha) * graph`.
+
+ar:
+  title: "تمييز الكيانات الجماعي عبر الشبكة (Collective Entity Resolution)"
+  short_intuition: "تحديد من المقصود بالاسم المتشابه عبر جيرانه وعلاقاته في الرسم البياني لا من حروف اسمه وحدها."
+  real_life_example: "إشارتان مكتوبتان بنفس الاسم `'Alex'` تنفصلان بوضوح حين يرتبط الأول بـ `repo:checkout-api` (مستودع الدفع) ويرتبط الثاني بـ `repo:ios-sdk` (تطبيق الجوال)."
+  full_explanation: |
+    في أبحاث **باتاشاريا وغيتور (2007)**، الكلمات المفردة مثل «أليكس» أو «الخادم» تبقى غامضة لو قرأناها معزولة، لكن روابطها تكشف هويتها فورًا.
+
+    تفصل حزمة `bunyan-ground` بين رسمين: **رسم السياق والعلاقات (`ContextGraph`)** الذي يسجل الارتباطات الواقعية (من يملك ماذا، ومن يتصل بمن)، و**رسم المرادفات (`AliasGraph`)** الذي يجمع الإشارات المتطابقة. وعند مقارنة اسم متشابه، يُمزج تشابه النص مع تشابه الجيران في الشبكة، وإذا كان لكل طرف جيران مختلفون تمامًا بلا أي تقاطع تُطبَّق عقوبة فصل تمنع الدمج الخاطئ.
+
+related:
+  - adamic-adar
+  - external-key
+  - reversible-split
+modules:
+  - ground

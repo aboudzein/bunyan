@@ -14,6 +14,11 @@ export const MODULE_META: Record<
     crateName: 'bunyan-mnemonic',
     enPath: withBase('/mnemonic/'),
   },
+  ground: {
+    crateName: 'bunyan-ground',
+    enPath: withBase('/ground/'),
+    arPath: withBase('/ar/ground/'),
+  },
   revision: {
     crateName: 'bunyan-revision',
     enPath: withBase('/revision/'),

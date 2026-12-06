@@ -1,0 +1,28 @@
+en:
+  title: "Correlation Clustering"
+  short_intuition: "Partitioning mentions along positive attraction and negative repulsion edges without needing to guess the total number of entities up front."
+  real_life_example: "Minimizing signed disagreement cost `Cost(C)` keeps strongly linked aliases together while splitting across negative `-5.0` separation edges."
+  full_explanation: |
+    Introduced by **Bansal, Blum & Chawla (2004)** and extended to incremental linkage by **Gruenheid, Dong & Srivastava (2014)**, correlation clustering partitions vertices connected by positive (`w > 0`) and negative (`w < 0`) weights to minimize total disagreement:
+
+    `Cost(C) = sum_{w > 0, cut} w + sum_{w < 0, joined} |w|`.
+
+    Unlike k-means, callers never specify `k` entities in advance—clusters emerge, merge, and split naturally inside `bunyan-ground`'s `AliasGraph` as evidence grows.
+
+ar:
+  title: "التجميع الترابطي الموقّع (Correlation Clustering)"
+  short_intuition: "تجميع الإشارات باستخدام أوزان تقارب موجبة (`+`) وأوزان تنافر سالبة (`-`) دون الحاجة لمعرفة عدد الكيانات مسبقًا."
+  real_life_example: "تصغير دالة كلفة التناقض `Cost(C)` يُبقي الإشارات ذات الروابط الموجبة معًا، ويفصل المجموعات فور ظهور وزن سالب `-5.0` بينها."
+  full_explanation: |
+    قدّم **بانسال وبلوم وتشاوْلا (2004)** هذا النموذج لتجميع البيانات حين تتوفر إشارات جذب موجبة (`w > 0`) وإشارات تنافر سالبة (`w < 0`). الهدف هو تصغير مجموع الأخطاء:
+
+    `Cost(C)`: مجموع الأوزان الموجبة المقطوعة + القيمة المطلقة للأوزان السالبة المدموجة.
+
+    على عكس طرق التجميع التقليدية التي تجبرك على تخمين عدد المجموعات `k` من البداية، ينمو عدد الكيانات ويتوسع أو ينقسم تلقائيًا في `AliasGraph` داخل `bunyan-ground` مع كل إشارة جديدة.
+
+related:
+  - must-link-cannot-link
+  - reversible-split
+  - collective-entity-resolution
+modules:
+  - ground

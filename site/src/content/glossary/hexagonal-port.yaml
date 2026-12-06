@@ -30,3 +30,4 @@ modules:
   - mnemonic
   - compact
   - wake
+  - ground

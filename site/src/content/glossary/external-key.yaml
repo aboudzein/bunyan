@@ -1,0 +1,28 @@
+en:
+  title: "Stage 0 ExternalKey"
+  short_intuition: "A deterministic `(kind, value)` identifier that links identical items or blocks incompatible ones before any scorer runs."
+  real_life_example: "Matching `github_repo:org/checkout-api` links instantly with zero model calls, while exclusive `deploy_env:production` vs `deploy_env:demo` blocks merging forever."
+  full_explanation: |
+    Probabilistic entity resolution should never guess when a structured identifier already exists. An `ExternalKey` pairs a normalized namespace (`kind`), a value (`value`), and an exclusivity flag (`exclusive: bool`).
+
+    During **Stage 0** inside `bunyan-ground`, matching `(kind, value)` keys with compatible `EntityType` link deterministically (`scorer_invoked = false`), while differing values on an `exclusive` key or clashing concrete `EntityType`s immediately emit a permanent `Cannot-Link` guard.
+
+    If a late-arriving exclusive key reveals a conflict inside a previously merged cluster, `detect_internal_cluster_conflict` triggers an automatic cluster split and isolates the incompatible mentions.
+
+ar:
+  title: "المفتاح الخارجي الحتمي (Stage 0 ExternalKey)"
+  short_intuition: "معرّف رسمي جاهز مكوّن من نوع وقيمة (`kind, value`) يربط المتطابقين فورًا ويمنع خلط المختلفين قبل تشغيل أي نموذج تخمين."
+  real_life_example: "تطابق `github_repo:org/checkout-api` (مستودع الكود نفسه) يربط الإشارتين فورًا بلا أي استدعاء لنموذج حسابي، بينما اختلاف `deploy_env:production` (بيئة الإنتاج) عن `deploy_env:demo` (البيئة التجريبية) يمنع دمجهما للأبد."
+  full_explanation: |
+    التخمين الاحتمالي لا يجب أن يعمل أبدًا عندما نملك معرّفًا رسميًا واضحًا. نوع `ExternalKey` (المفتاح الخارجي) في Rust يجمع ثلاثة أشياء: التصنيف `kind` (مثل اسم المستودع أو بيئة التشغيل)، والقيمة `value`، وعلامة الحصرية `exclusive` (هل يُسمح بقيمة واحدة فقط أم عدة قيم؟).
+
+    في **المرحلة صفر (`Stage 0`)** داخل `bunyan-ground`: لو تطابق `(kind, value)` مع توافق نوع الكيان `EntityType` يتم الربط فورًا (`scorer_invoked = false`: لم يُستدعَ أي مُقيّم). أمّا لو اختلفا في مفتاح حصري مثل بيئة الإنتاج مقابل التجربة، فيضع المحرك جدار منع دائم `Cannot-Link` (يُحظر الدمج).
+
+    وإذا كشف مفتاح متأخر وجود قيمتين حصريتين داخل المجموعة نفسها، يُفعَّل انقسام تلقائي (`automatic cluster split`) يفصل العنصرين فورًا.
+
+related:
+  - must-link-cannot-link
+  - reversible-split
+  - bayes-risk-gate
+modules:
+  - ground

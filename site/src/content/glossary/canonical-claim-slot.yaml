@@ -25,5 +25,7 @@ related:
   - set-valued-slot
   - supersession
   - contested-conflict
+  - edc-canonicalization
 modules:
+  - ground
   - revision

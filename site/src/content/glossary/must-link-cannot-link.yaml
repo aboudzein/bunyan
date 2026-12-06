@@ -1,0 +1,26 @@
+en:
+  title: "Must-Link & Cannot-Link Constraints"
+  short_intuition: "Hard axioms forcing known-identical mentions to stay together and forbidding separated clusters from ever re-merging."
+  real_life_example: "Once `'sandbox endpoint'` splits out from `'production API'`, injected `Cannot-Link` walls guarantee future mentions of `'sandbox'` never re-pollute production."
+  full_explanation: |
+    Pioneered in constrained clustering by **Wagstaff et al. (2001)**, `Must-Link` and `Cannot-Link` act as non-negotiable guardrails over probabilistic scores:
+
+    - **`Must-Link`:** Two mentions share verified identity (such as matching `github_repo` keys) and cannot be separated by a split.
+    - **`Cannot-Link`:** Two mentions or entities carry incompatible identity (such as `deploy_env:production` vs `deploy_env:demo`, or opposite sides of a reversible split) and cannot be merged regardless of future high lexical scores.
+
+ar:
+  title: "قيود الإلزام والمنع الصارمة (Must-Link & Cannot-Link)"
+  short_intuition: "قواعد صلبة تُلزم الإشارات المتطابقة بالبقاء معًا (`Must-Link`) وتمنع إعادة دمج أي طرفين مفصولين للأبد (`Cannot-Link`)."
+  real_life_example: "بعد فصل `'sandbox endpoint'` (نقطة التجربة) عن `'production API'` (خادم الإنتاج)، تمنع جدران `Cannot-Link` أي إعادة دمج مستقبلية حتى لو تشابهت الحروف لاحقًا."
+  full_explanation: |
+    من أبحاث التجميع المقيّد (**واغستاف وآخرون 2001**)، تمثّل هذه القيود صمّام الأمان الذي لا تكسره أي نتيجة احتمالية:
+
+    - **`Must-Link` (إلزام الربط):** إشارتان ثبت أنهما الشيء نفسه بمفتاح خارجي قطعي، ولا يجوز لأي عملية فصل أن تفرّقهما.
+    - **`Cannot-Link` (حظر الدمج):** جدار دائم بين إشارتين أو كيانين (بسبب اختلاف بيئة حصرية أو عملية فصل سابقة) يمنع دمجهما مهما بلغ تشابه الاسم.
+
+related:
+  - correlation-clustering
+  - reversible-split
+  - external-key
+modules:
+  - ground

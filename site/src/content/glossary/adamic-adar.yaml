@@ -1,0 +1,27 @@
+en:
+  title: "Adamic-Adar Similarity"
+  short_intuition: "A graph neighbor weight (`1 / ln(deg(z))`) that prizes rare shared collaborators far more than crowded hub rooms."
+  real_life_example: "Two `'Alex'` mentions sharing a 2-maintainer repo (`deg = 2`) score `1 / ln(2) = 1.44`, nearly five times higher than sharing `#general` (`deg = 20`, `0.33`)."
+  full_explanation: |
+    **Adamic & Adar (2003)** observed that two nodes sharing a rare connection reveal strong affinity, whereas sharing an enormous public channel or common dependency reveals almost nothing. Mathematically:
+
+    `AA(A, B) = sum_{z in A intersect B} 1 / ln(max(deg(z), 2))`.
+
+    `bunyan-ground` pairs natural-log `Adamic-Adar` (monotonically normalized via `1 - exp(-AA)`) with neighborhood Jaccard inside `ContextGraph` so crowded hubs cannot trick identical names into false merges.
+
+ar:
+  title: "معامل التشابه لأداميك-أدار (Adamic-Adar)"
+  short_intuition: "مقياس في الشبكات (`1 / ln(deg(z))`) يعطي وزنًا كبيرًا للرابط النادر المشترك، ويضعّف تأثير القنوات العامة المزدحمة."
+  real_life_example: "مشاركة مستودع صغير لا يعمل عليه سوى شخصين (`deg = 2`) تعطي قيمة `1 / ln(2) = 1.44`، أي نحو ٥ أضعاف مشاركة قناة دردشة عامة فيها ٢٠ شخصًا (`0.33`)."
+  full_explanation: |
+    لاحظ الباحثان **أداميك وأدار (2003)** أن التقاء شخصين في مجموعة ضيقة متخصصة دليل قوي على التقارب، أما وجودهما معًا في قناة عامة يرتادها الجميع فضعيف الدلالة جدًا. المعادلة تحسب لكل جار مشترك `z`:
+
+    `AA(A, B) = sum 1 / ln(deg(z))` (مقلوب اللوغاريتم الطبيعي لعدد روابط الجار).
+
+    في `bunyan-ground`، يُطبع هذا الرقم في المدى `[0, 1)` عبر `1 - exp(-AA)` ويُجمع مع نسبة **Jaccard** (نسبة الجيران المشتركين من الكل) لمنع القنوات المزدحمة من التسبب في دمج أسماء متشابهة بالخطأ.
+
+related:
+  - collective-entity-resolution
+  - bayes-risk-gate
+modules:
+  - ground

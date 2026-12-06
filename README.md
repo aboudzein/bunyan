@@ -17,6 +17,7 @@ Each crate ships a zero-I/O core by default, with optional `sqlite` and `mcp` Ca
 | Crate | Status | Focus | Explainer |
 | --- | --- | --- | --- |
 | [`bunyan-mnemonic`](crates/bunyan-mnemonic) | **Live** | Human concept memory & active recall (FSRS-5 DSR + Zettelkasten graph + optional `sqlite` & `mcp` server) | [aboudzein.github.io/bunyan/mnemonic/](https://aboudzein.github.io/bunyan/mnemonic/) |
+| [`bunyan-ground`](crates/bunyan-ground) | **Live** | Entity, relation, predicate (`EDC`), and UTC temporal grounding: Stage 0 `ExternalKey`, dual graphs, 3-way Bayes gate, and reversible clustering (+ optional `sqlite` & `mcp` server) | [aboudzein.github.io/bunyan/ground/](https://aboudzein.github.io/bunyan/ground/) |
 | [`bunyan-revision`](crates/bunyan-revision) | **Live** | Bi-temporal AGM belief revision, epistemic entrenchment, conflict handling, and Doyle TMS cascades (+ optional `sqlite` & `mcp` server) | [aboudzein.github.io/bunyan/revision/](https://aboudzein.github.io/bunyan/revision/) |
 | [`bunyan-compact`](crates/bunyan-compact) | **Live** | Zero-I/O observation masking, epistemic pruning, IB knapsack selection, 4-layer KV-cache stratification, and lossless MemGPT disk paging (+ optional `sqlite` & `mcp` server) | [aboudzein.github.io/bunyan/compact/](https://aboudzein.github.io/bunyan/compact/) |
 | [`bunyan-wake`](crates/bunyan-wake) | **Live** | 3-tier salience cascade, Value of Computation gating, leaky integrate-and-fire coalescing, online `NO_REPLY` calibration, and durable leases (+ optional `sqlite` & `mcp` server) | [aboudzein.github.io/bunyan/wake/](https://aboudzein.github.io/bunyan/wake/) |
@@ -43,6 +44,9 @@ cargo test --workspace --all-features
 
 # Run the 30-day learning simulation for bunyan-mnemonic
 cargo run -p bunyan-mnemonic --example walkthrough
+
+# Run the multi-day entity, predicate (EDC), and UTC temporal grounding simulation for bunyan-ground
+cargo run -p bunyan-ground --example walkthrough
 
 # Run the software-release belief revision simulation for bunyan-revision
 cargo run -p bunyan-revision --example walkthrough

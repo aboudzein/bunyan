@@ -1,0 +1,24 @@
+en:
+  title: "Reversible Cluster Split"
+  short_intuition: "Surgically un-merging a polluted entity via mention IDs or natural-language phrases while preserving uncertain middle prose and migrating downstream slots."
+  real_life_example: "Calling `split_by_phrases` with keep `'production API'` and split `'sandbox endpoint'` pulls out sandbox mentions, flags ambiguous middle prose, and emits a `SlotSplitEvent`."
+  full_explanation: |
+    Because `bunyan-ground` keeps every raw `Mention` inside its `AliasGraph` rather than collapsing text irreversibly into one centroid string, any bad merge remains 100% recoverable via `split_by_mentions` or `split_by_phrases`.
+
+    During a phrase split, cluster anchors and `Must-Link` chains partition with zero scorer calls; existing decisive edges resolve directly; and `PairScorer` is invoked **only** on remaining un-scored prose. Middle-zone items inside `(T_low, T_high)` land safely in `SlotSplitEvent.ambiguous_mentions` instead of being guessed, while `Cannot-Link` walls lock the cut permanently.
+
+ar:
+  title: "الانقسام القابل للتراجع (Reversible Cluster Split)"
+  short_intuition: "فكّ أي دمج خاطئ بدقة عبر معرّفات الإشارات أو بعبارات طبيعية، مع إبقاء العبارات الغامضة للمراجعة وترحيل الحقائق المتأثرة."
+  real_life_example: "استدعاء `split_by_phrases` بعبارة إبقاء `'production API'` وعبارة فصل `'sandbox endpoint'` يخرج إشارات التجربة وحدها، ويضع الجمل المحايدة في `ambiguous_mentions` (إشارات غامضة) ضمن `SlotSplitEvent`."
+  full_explanation: |
+    لأن `bunyan-ground` يحتفظ بكل إشارة خام داخل `AliasGraph` بدل إذابة النصوص في بطاقة واحدة غير قابلة للتفكيك، يبقى أي دمج خاطئ قابلًا للتراجع بالكامل عبر `split_by_mentions` (الفصل بالمعرّفات) أو `split_by_phrases` (الفصل بالعبارات).
+
+    أثناء الفصل بالعبارات: تتوزع عبارات التثبيت الواضحة وروابط `Must-Link` بصفر استدعاء للمقيّم؛ ولا يُستدعى `PairScorer` إلا على النصوص الحرّة غير المحسومة. وأي جملة تقع في المنطقة الرمادية `(T_low, T_high)` تُدرج بوضوح في `ambiguous_mentions` بدل تخمين موقعها، وتُزرع جدران `Cannot-Link` فورًا لمنع عودة الخطأ.
+
+related:
+  - correlation-clustering
+  - must-link-cannot-link
+  - canonical-claim-slot
+modules:
+  - ground

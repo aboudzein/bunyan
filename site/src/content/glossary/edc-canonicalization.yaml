@@ -1,0 +1,24 @@
+en:
+  title: "EDC Predicate Canonicalization"
+  short_intuition: "The 3-stage `Extract -> Define -> Canonicalize` loop mapping varied verbs onto one cardinality-locked attribute key."
+  real_life_example: "Mapping `'migrated off'` (`Retract`) and `'runs on'` (`Assert`) both to `cloud_provider` (`Functional`) lets downstream belief revision supersede `aws` with `gcp` cleanly."
+  full_explanation: |
+    Following **Zhang & Soh (2024, EMNLP)** (`EDC`) and **Vashishth et al. (2018, CESI)**, open predicates cannot stay as raw strings like `"hosted on"` or `"migrated off"`: synonyms miss each other and contradictions go undetected.
+
+    `bunyan-ground` extracts the raw verb (**Extract**), pairs it with a context definition (**Define**), and scores live registry attributes using `S_pred = 0.6 * sem + 0.4 * compat_dom` (**Canonicalize**). Domain guards stop infrastructure predicates from matching `Person` entities, locked `Cardinality` stays immutable across time, and `Polarity::Speculate` drops before emission.
+
+ar:
+  title: "توحيد الصفات والأفعال عبر حلقة EDC (Extract → Define → Canonicalize)"
+  short_intuition: "مسار من ثلاث خطوات (استخرج ← عرّف ← وحّد) يجمع الأفعال المترادفة تحت اسم خاصية واحد ثابت النوع والعدد."
+  real_life_example: "تحويل `'migrated off'` (انتقل بعيدًا عن — نفي) و`'runs on'` (يعمل على — إثبات) معًا إلى الخاصية الموحّدة `cloud_provider` يتيح لمحرك المراجعة استبدال `aws` بـ `gcp` تلقائيًا."
+  full_explanation: |
+    وفقًا لبحث **تشانغ وسوه (2024)** و**فاشيشث وآخرين (2018)**، بقاء الأفعال بصياغاتها الحرّة داخل الذاكرة يمنع اكتشاف التناقضات لأن المترادفات لا تلتقي في خانة واحدة.
+
+    تطبّق `bunyan-ground` ثلاث مراحل متتالية: **Extract** (استخراج الفعل الخام)، ثم **Define** (توليد تعريف واضح للسياق)، ثم **Canonicalize** (مطابقته مع سجل الخصائص بالصيغة `0.6 * التطابق الدلالي + 0.4 * توافق نوع الكيان`). وإذا لم يطابق صفة موجودة، ينشئ النظام صفة `snake_case` جديدة ويقفل نوع تعددها (`Functional` أم `SetValued`) للأبد، بينما يسقط أي كلام تخميني `Speculate` قبل إصداره.
+
+related:
+  - canonical-claim-slot
+  - functional-slot
+  - set-valued-slot
+modules:
+  - ground

@@ -1,0 +1,25 @@
+en:
+  title: "Allen's Interval Algebra & UTC Anchoring"
+  short_intuition: "Deterministic UTC resolution of relative phrases paired with all 13 mutually exclusive relations between half-open time windows `[start, end)`."
+  real_life_example: "Yesterday `[Dec 3, Dec 4)` `Meets` today `[Dec 4, Dec 5)` cleanly with strictly zero overlap—never creating a false contradiction."
+  full_explanation: |
+    Relative expressions (`"yesterday"`, `"last Tuesday"`, `"two Mondays ago"`, `"until 2026-12-10"`) are resolved deterministically against `observed_at` into UTC seconds (`86_400 s/day`, Howard Hinnant civil calendar math) using half-open `[start, end)` bounds.
+
+    Every pair of valid intervals satisfies exactly one of **James F. Allen's (1983) 13 mutually exclusive relations**: `Before`, `After`, `Meets`, `MetBy`, `Overlaps`, `OverlappedBy`, `Starts`, `StartedBy`, `During`, `Contains`, `Finishes`, `FinishedBy`, or `Equals`. Only the 9 overlapping relations share an instant (`a.start < b.end && b.start < a.end`); adjacent transitions (`Meets`) have zero overlap.
+
+ar:
+  title: "جبر الفترات الزمنية لألين والتثبيت بتوقيت UTC (Allen's Interval Algebra)"
+  short_intuition: "تحويل العبارات النسبية مثل «أمس» و«الثلاثاء الماضي» إلى ثوانٍ دقيقة بتوقيت UTC مع تصنيف علاقة أي فترتين ضمن ١٣ علاقة هندسية دقيقة."
+  real_life_example: "فترة الأمس `[3 ديسمبر, 4 ديسمبر)` تلاصق (`Meets`) فترة اليوم `[4 ديسمبر, 5 ديسمبر)` بتداخل صفر تمامًا؛ فلا يحدث أي تضارب وهمي بين يومين متتاليين."
+  full_explanation: |
+    تعتمد `bunyan-ground` تقويمًا حتميًا خاليًا من المكتبات الثقيلة لتحويل العبارات الزمنية (`"yesterday"`, `"last Tuesday"`, `"until 2026-12-10"`, `"for 2 hours"`) بالنسبة إلى لحظة الملاحظة `observed_at` إلى فترات نصف مفتوحة `[start, end)` بتوقيت **UTC** (التوقيت العالمي الموحّد).
+
+    وتصنّف كل فترتين إلى واحدة فقط من علاقات **جيمس ألين (1983)** الـ ١٣، بحيث تتجاور النهايات المتلامسة (`Meets` و`MetBy`) بدون أي تقاطع، ولا يحدث تداخل فعلي إلّا عند تحقّق `a.start < b.end && b.start < a.end`.
+
+related:
+  - valid-time
+  - bitemporal
+  - canonical-claim-slot
+modules:
+  - ground
+  - revision
