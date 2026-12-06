@@ -1,0 +1,29 @@
+en:
+  title: "MCKP 4-Tier Context Packing"
+  short_intuition: "Picking at most one detail level (`Tier0Micro` to `Tier3Deep`) per focus frame under token budget `B` using Multiple-Choice Knapsack DP with active/pinned floor guarantees."
+  real_life_example: "At a tight `260`-token budget, `pack_context` keeps the active frame at `Tier3Deep`, pinned `Release v2` at `Tier2Plan`/`Tier3Deep`, and child frames intact instead of flat-truncating suspended goals."
+  full_explanation: |
+    Naive chronological truncation keeps recent verbose logs and silently amputates suspended stack goals (**thread amnesia**), while binary 0/1 selection drops useful background frames entirely when their full detail doesn't fit.
+
+    Modelled as a **Multiple-Choice Knapsack Problem (`MCKP`)** (**Sinha & Zoltners, 1979**), each `FocusFrame` offers four monotonically richer tiers: `Tier0Micro` (breadcrumb), `Tier1Summary` (+ next step), `Tier2Plan` (+ checklist/constraints), and `Tier3Deep` (+ recent turns).
+
+    A priority reservation pass locks minimum floors for the active top, pinned frames, and suspended stack frames; an exact DP pass then allocates remaining budget across upgrades to maximize `ACT-R` utility while strictly guaranteeing `used_tokens <= budget_tokens`.
+
+ar:
+  title: "تعبئة السياق رباعية المستويات بمسألة الحقيبة متعددة الخيارات (MCKP)"
+  short_intuition: "اختيار مستوى تفصيل واحد لكل مهمة (من سطر مصغّر `Tier0` حتى السجل الكامل `Tier3`) ضمن ميزانية التوكنز `B` مع حماية حد أدنى للمهام النشطة والمثبّتة."
+  real_life_example: "تحت ميزانية ضيقة `260` وحدة، يحفظ `pack_context` الإطار النشط وإطار `Release v2` المثبّت مع إشارات للمهام الفرعية دون بترها مثل القصّ العشوائي."
+  full_explanation: |
+    الاقتطاع الزمني البسيط يحتفظ بآخر رسائل المحادثة وينسى تمامًا المهام المعلّقة (**فقدان ذاكرة الخيوط**)، أمّا الاختيار الثنائي (أخذ كل شيء أو تركه) فيحذف مهامًا مهمة لمجرّد أنّ شرحها الكامل أكبر بقليل من المتبقّي.
+
+    تُصاغ المشكلة هنا كـ **مسألة الحقيبة متعددة الخيارات (`MCKP`)**: يقدّم كل إطار أربعة مستويات متدرّجة (`Tier0Micro` سطر مختصر، `Tier1Summary` ملخص + الخطوة التالية، `Tier2Plan` الخطة والقيود، `Tier3Deep` + آخر الجولات).
+
+    يحجز المحرك أولًا حدًا أدنى للمهمة النشطة والمثبّتة والمعلّقة في المكدّس، ثم توزع البرمجة الديناميكية المتبقّي من الميزانية لتعظيم منفعة `ACT-R` مع ضمان صارم: `used_tokens <= budget_tokens`.
+
+related:
+  - knapsack-selection
+  - act-r-activation
+  - context-rot
+  - discourse-focus-stack
+modules:
+  - focus

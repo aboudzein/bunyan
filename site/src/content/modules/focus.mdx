@@ -1,0 +1,399 @@
+---
+title: "bunyan-focus: Discourse Focus Stack, Sticky-CRP & MCKP Packing"
+crateName: "bunyan-focus"
+description: "Inside bunyan-focus: Grosz & Sidner discourse focus stack, Sticky-CRP 3-way turn routing with candidate promotion, ACT-R spreading activation, dual Dominance/Precedence DAGs, and 4-tier MCKP context packing."
+date: 2026-12-06
+status: "live"
+repoPath: "crates/bunyan-focus"
+lang: "en"
+---
+
+import Term from '../../components/Term.astro';
+
+`bunyan-focus` is the sixth pillar in Bunyan. While [`bunyan-compact`](../compact/) compresses raw history tokens and [`bunyan-wake`](../wake/) decides *when* an agent should wake up, `bunyan-focus` keeps **multi-thread conversation attention coherent**: tracking which project sits on top of the stack, stopping off-topic chatter from hijacking or polluting active goals, honoring prerequisite blockers across subtasks, and packing bounded prompts without amputating paused work.
+
+Everything inside [`crates/bunyan-focus`](https://github.com/aboudzein/bunyan/tree/main/crates/bunyan-focus) compiles as pure zero-I/O Rust (`default = []`), separated behind <Term id="hexagonal-port" lang="en">hexagonal ports</Term> with optional <Term id="cargo-feature-flag" lang="en">Cargo feature flags</Term> enabling bundled SQLite persistence (`sqlite`) and a 6-tool stdio JSON-RPC 2.0 server (`mcp`).
+
+---
+
+## Before the theory: a real-life example (Input → What Happens → Output)
+
+Suppose an assistant is helping you run an engineering day inside `ScopeId("engineering-day")` while messages across four unrelated threads interleave rapidly.
+
+<div class="example-box">
+
+**Starting state:**
+
+- You open **"Release v2"** (`rel-v2`, pinned), decomposed into child frames **"API Gateway"** (`api-gw`) and **"Docs Refresh"** (`docs-ref`).
+- Step `"Publish API changelog"` (`s-docs`) is blocked by `"Run load benchmark"` (`s-bench`).
+
+**Input (interleaved stream):**
+
+1. **`09:05`** — Urgent interruption: *"Hotfix Latency Bug: p99 spikes on connection pool"*.
+2. **`09:10`** — Single tangential remark: *"Weekly Budget Review: check Q4 travel receipts before Friday"*.
+3. **`09:14` & `09:18`** — Two turns on *"Research Paper Draft: outline methodology section and ablation tables"*.
+4. **`09:20`** — Ambiguous utterance: *"check that"* (after resuming `hotfix`).
+5. **`09:25`–`09:32`** — Finish `hotfix`, complete `s-bench`, and ask for a prompt under a tight **`260`-token budget**.
+
+**What Happens:**
+
+1. **<Term id="discourse-focus-stack" lang="en">Grosz &amp; Sidner Focus Stack</Term>:** Pushing `hotfix` suspends `rel-v2` safely underneath instead of discarding it.
+2. **<Term id="sticky-crp" lang="en">Sticky-CRP</Term> + <Term id="candidate-promotion-gate" lang="en">Candidate Promotion</Term> + <Term id="three-way-routing-gate" lang="en">3-Way Gate</Term>:** `"Weekly Budget Review"` stops at `CreateCandidate (reinforcements = 1)` without touching the focus stack; `"Research Paper Draft"` promotes cleanly only on turn 2 (`reinforcements = 2`); `"check that"` triggers `Abstain`.
+3. **Auto-Resume &amp; <Term id="dual-task-dag" lang="en">Dual Task DAG</Term>:** Completing `hotfix` pops it off the stack and finishing `s-bench` unlocks `s-docs` inside `ready_steps()`, rolling <Term id="weighted-progress-rollup" lang="en">weighted progress</Term> on `Release v2` up to **`42.9%`**.
+4. **<Term id="act-r-activation" lang="en">ACT-R Salience</Term> &amp; <Term id="mckp-tier-packing" lang="en">MCKP 4-Tier Packing</Term>:** Instead of dumping raw recent turns and forgetting paused goals, `pack_context(260)` packs four live frames inside **`191 / 260` tokens** with active and pinned floor guarantees intact.
+
+**Exact Output:**
+
+- **`0%`** focus-stack pollution from single-turn tangents;
+- **`0`** silent misroutes on vague pronouns (`Abstain` safely protects state);
+- **`4/4`** relevant project threads preserved cleanly inside **`191` tokens** (`<= 260`).
+
+</div>
+
+---
+
+## 1. The Core Problem: Multi-Topic Thrashing & Compaction Amnesia
+
+Long-horizon assistants fail in two opposite ways when conversations branch:
+
+- **Topic thrashing & tangent clutter:** Naive similarity matchers jump tasks on single shared words (`"metrics"`, `"timeout"`), while greedy thread creation clutters the workspace with one-off remarks.
+- **Compaction amnesia:** Chronological truncation keeps the latest verbose tool dump and amputates suspended goals sitting one task earlier—turning old fragments into <Term id="context-rot" lang="en">Context Rot</Term>.
+
+<figure class="focus-figure">
+<svg class="focus-svg" viewBox="0 0 720 260" role="img" aria-label="Unstructured flat chat truncation versus structured focus stack">
+  <rect x="8" y="10" width="334" height="240" rx="10" fill="var(--bg)" stroke="var(--border)" stroke-width="1.5" />
+  <text x="175" y="36" text-anchor="middle" fill="var(--text)" font-size="13.5" font-weight="700">Naive Flat Chat + Truncation</text>
+  <rect x="24" y="52" width="302" height="32" rx="6" fill="var(--bg-soft)" stroke="var(--border)" stroke-dasharray="4 3" />
+  <text x="175" y="72" text-anchor="middle" fill="var(--muted)" font-size="11.5">Release v2 + API Gateway (dropped outside window!)</text>
+  <rect x="24" y="94" width="302" height="32" rx="6" fill="var(--bg-soft)" stroke="var(--border)" />
+  <text x="175" y="114" text-anchor="middle" fill="var(--text)" font-size="11.5">Tangent: "Weekly Budget Review" pollutes active topic</text>
+  <rect x="24" y="136" width="302" height="32" rx="6" fill="var(--bg-soft)" stroke="var(--border)" />
+  <text x="175" y="156" text-anchor="middle" fill="var(--text)" font-size="11.5">"check that" silently attaches to wrong task</text>
+  <rect x="24" y="178" width="302" height="54" rx="6" fill="var(--bg-soft)" stroke="var(--border)" />
+  <text x="175" y="200" text-anchor="middle" fill="var(--text)" font-size="11.5" font-weight="600">Hotfix logs fill remaining token budget</text>
+  <text x="175" y="218" text-anchor="middle" fill="var(--muted)" font-size="11">Result: Thread amnesia + lost blockers</text>
+
+  <rect x="378" y="10" width="334" height="240" rx="10" fill="var(--bg)" stroke="var(--accent)" stroke-width="1.8" />
+  <text x="545" y="36" text-anchor="middle" fill="var(--accent)" font-size="13.5" font-weight="700">bunyan-focus Structured Memory</text>
+  <rect x="394" y="52" width="302" height="44" rx="6" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.3" />
+  <text x="545" y="71" text-anchor="middle" fill="var(--text)" font-size="12" font-weight="600">Focus Stack: Hotfix (Active) &gt; Release v2 (Paused)</text>
+  <text x="545" y="88" text-anchor="middle" fill="var(--muted)" font-size="11">Pop completed Hotfix -&gt; Release v2 auto-resumes</text>
+  <rect x="394" y="106" width="302" height="36" rx="6" fill="var(--bg-soft)" stroke="var(--border)" />
+  <text x="545" y="128" text-anchor="middle" fill="var(--text)" font-size="11.5">Weekly Budget stays Candidate (1 turn != promoted)</text>
+  <rect x="394" y="152" width="302" height="36" rx="6" fill="var(--bg-soft)" stroke="var(--border)" />
+  <text x="545" y="174" text-anchor="middle" fill="var(--text)" font-size="11.5">3-Way Gate emits Abstain on ambiguous turns</text>
+  <rect x="394" y="198" width="302" height="36" rx="6" fill="var(--accent-soft)" stroke="var(--accent)" />
+  <text x="545" y="220" text-anchor="middle" fill="var(--text)" font-size="11.5" font-weight="600">MCKP keeps all live threads inside 260 tokens</text>
+</svg>
+<figcaption>Figure 1: Flat chronological windows forget paused goals and thrash on tangents; bunyan-focus isolates stack state, candidate promotion, and budget packing.</figcaption>
+</figure>
+
+---
+
+## 2. Grosz & Sidner Focus Stack + Sticky-CRP 3-Way Gate
+
+Modeled after **Grosz & Sidner (1986)**, attentional focus behaves like a call stack (`push_focus`, `pop_focus`, `suspend_frame`, `resume_frame`), while incoming turns pass through a <Term id="sticky-crp" lang="en">Sticky-CRP</Term> Bayesian router (**Fox et al., 2011**) and a <Term id="three-way-routing-gate" lang="en">3-way routing gate</Term>:
+
+1. **Sticky shortlist posteriors:** Only the active stack top plus the top-`M` (`shortlist_size = 5`) affinity frames compete, preventing new-topic probability $P(\text{new})$ from vanishing as workspace history grows. Stickiness $\kappa = 2.5$ favors the active thread so mild cross-mentions never cause thrashing.
+2. **Three clean outcomes:**
+   - **`Attach`:** Winner exceeds `attach_threshold` (`0.58`), clears runner-up by `min_margin` (`0.15`), beats `P(new)`, and avoids an equal-affinity tie.
+   - **`CreateCandidate`:** New-topic posterior clears `new_topic_threshold` (`0.52`) with informative content tokens—entering a <Term id="candidate-promotion-gate" lang="en">CandidateFrame</Term> that promotes only once `reinforcements >= 2`.
+   - **`Abstain`:** Borderline or equal-overlap utterances surface ranked candidates instead of guessing silently.
+3. **Three zero-I/O caller scorer modes (`ports.rs`):** Built-in Okapi `BM25` + coverage (`LexicalTurnScorer`), caller dense embeddings (`EmbeddingTurnScorer`), or typed probabilities (`ClassifierTurnScorer` matching `Choice`/`Score` outputs).
+
+<figure class="focus-figure">
+<svg class="focus-svg" viewBox="0 0 720 270" role="img" aria-label="Grosz and Sidner focus stack and Sticky-CRP 3-way routing gate">
+  <rect x="12" y="16" width="210" height="236" rx="10" fill="var(--bg)" stroke="var(--border)" stroke-width="1.5" />
+  <text x="117" y="40" text-anchor="middle" fill="var(--text)" font-size="13" font-weight="700">Focus Stack (LIFO)</text>
+  <rect x="28" y="58" width="178" height="48" rx="6" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.6" />
+  <text x="117" y="79" text-anchor="middle" fill="var(--accent)" font-size="12" font-weight="700">TOP: Hotfix (Active)</text>
+  <text x="117" y="96" text-anchor="middle" fill="var(--muted)" font-size="10.5">kappa = +2.5 stickiness</text>
+  <rect x="28" y="122" width="178" height="48" rx="6" fill="var(--bg-soft)" stroke="var(--border)" />
+  <text x="117" y="143" text-anchor="middle" fill="var(--text)" font-size="12" font-weight="600">Release v2 (Suspended)</text>
+  <text x="117" y="160" text-anchor="middle" fill="var(--muted)" font-size="10.5">stack_return_bonus = +0.5</text>
+  <rect x="28" y="186" width="178" height="48" rx="6" fill="var(--bg-soft)" stroke="var(--border)" stroke-dasharray="4 3" />
+  <text x="117" y="207" text-anchor="middle" fill="var(--muted)" font-size="11.5">pop_focus(Completed)</text>
+  <text x="117" y="224" text-anchor="middle" fill="var(--muted)" font-size="10.5">auto-resumes Release v2</text>
+
+  <rect x="248" y="88" width="154" height="84" rx="10" fill="var(--bg)" stroke="var(--accent)" stroke-width="1.6" />
+  <text x="325" y="114" text-anchor="middle" fill="var(--text)" font-size="12.5" font-weight="700">Incoming Turn</text>
+  <text x="325" y="133" text-anchor="middle" fill="var(--muted)" font-size="11">TurnScorer (BM25 / Emb / Cls)</text>
+  <text x="325" y="151" text-anchor="middle" fill="var(--accent)" font-size="11.5" font-weight="600">Sticky-CRP 3-Way Gate</text>
+
+  <line x1="222" y1="130" x2="246" y2="130" stroke="var(--muted)" stroke-width="1.6" />
+  <line x1="402" y1="108" x2="452" y2="54" stroke="var(--accent)" stroke-width="1.6" />
+  <line x1="402" y1="130" x2="452" y2="130" stroke="var(--accent)" stroke-width="1.6" />
+  <line x1="402" y1="152" x2="452" y2="206" stroke="var(--muted)" stroke-width="1.6" />
+
+  <rect x="454" y="22" width="252" height="58" rx="8" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.4" />
+  <text x="580" y="45" text-anchor="middle" fill="var(--accent)" font-size="12" font-weight="700">1. Attach(frame_id)</text>
+  <text x="580" y="64" text-anchor="middle" fill="var(--text)" font-size="11">P &gt;= 0.58, margin &gt;= 0.15, no affinity tie</text>
+
+  <rect x="454" y="98" width="252" height="64" rx="8" fill="var(--bg)" stroke="var(--accent)" stroke-width="1.4" />
+  <text x="580" y="121" text-anchor="middle" fill="var(--text)" font-size="12" font-weight="700">2. CreateCandidate(cand_id)</text>
+  <text x="580" y="139" text-anchor="middle" fill="var(--muted)" font-size="11">1 turn -&gt; provisional bucket (no stack noise)</text>
+  <text x="580" y="154" text-anchor="middle" fill="var(--accent)" font-size="10.5" font-weight="600">2nd match -&gt; Promotes to FocusFrame!</text>
+
+  <rect x="454" y="180" width="252" height="62" rx="8" fill="var(--bg-soft)" stroke="var(--border)" stroke-width="1.4" />
+  <text x="580" y="203" text-anchor="middle" fill="var(--text)" font-size="12" font-weight="700">3. Abstain(candidates)</text>
+  <text x="580" y="222" text-anchor="middle" fill="var(--muted)" font-size="11">Equal-affinity ties or vague "check that"</text>
+</svg>
+<figcaption>Figure 2: Sticky-CRP protects the active focus stack from noise while gating off-topic tangents behind a 2-turn promotion threshold.</figcaption>
+</figure>
+
+<details>
+<summary>Sticky-CRP equations &amp; worked numeric trace</summary>
+
+For each shortlisted frame $i$ with recent turn count $n_i$, effective mass $m_i = 1 + \ln(1 + n_i)$, stickiness bonus $\kappa = 2.5$ on top of stack, and stack return bonus $\gamma_{\text{stack}} = 0.5$:
+
+$$
+\pi_i = m_i + \kappa\,\mathbb{I}[i = f_{\text{curr}}] + \gamma_{\text{stack}}\,\mathbb{I}[i \in \text{stack}\setminus\{f_{\text{curr}}\}], \qquad P(f_i \mid x) \propto \pi_i \exp(\lambda s_i)
+$$
+
+$$
+\pi_{\text{new}} = \alpha \cdot c_{\text{cue}}, \qquad P(\text{new} \mid x) \propto \pi_{\text{new}} \exp(\lambda s_0), \qquad (\alpha = 1.5,\; \lambda = 8.0,\; s_0 = 0.36)
+$$
+
+In `b01` (`Release v2` vs active `Hotfix Latency Bug`), when the noisy cross-mention `"Verify gateway metrics on pool timeout trace"` arrives:
+- Raw affinities land almost equal (`hotfix = 0.4617`, `rel = 0.4593`).
+- Stickiness $\kappa = 2.5$ amplifies `hotfix`'s prior so posterior settles at **`P(hotfix) = 0.718 >= 0.58`** (`P(rel) = 0.168`), preventing an unwanted stack switch.
+- When `"Research Paper Draft"` arrives (`s_hotfix = 0.039`, `s_rel = 0.039`), **`P(new) = 0.726 >= 0.52`** creates `CandidateFrame`, promoting cleanly on the 2nd reinforcing turn.
+
+</details>
+
+---
+
+## 3. ACT-R Working-Memory Salience & Spreading Activation
+
+To decide which frames deserve prompt budget later, `bunyan-focus` tracks each frame's <Term id="act-r-activation" lang="en">ACT-R activation</Term> (**Anderson & Lebiere, 1998**; **Anderson et al., 2004**):
+
+- **Base-level activation ($B_i$):** Rehearsing or touching a frame adds a power-law trace $t^{-d}$ ($d = 0.5$), producing fast initial decay followed by durable long-tail memory.
+- **Spreading activation ($A_i = B_i + \sum_j W_j S_{ji}$):** Frames sitting on the focus stack share total attention $W = 1.0$ across `Dominance` ($w = 1.0$) and `Precedence` ($w = 0.8$) links, attenuated by the **fan effect** $S_{\max} - \ln(\text{fan}_j)$ so high-fan parents don't flood unrelated siblings.
+
+<figure class="focus-figure">
+<svg class="focus-svg" viewBox="0 0 720 235" role="img" aria-label="ACT-R base-level decay curve and fan-attenuated spreading activation graph">
+  <rect x="12" y="14" width="336" height="206" rx="10" fill="var(--bg)" stroke="var(--border)" stroke-width="1.4" />
+  <text x="180" y="38" text-anchor="middle" fill="var(--text)" font-size="13" font-weight="700">Base-Level Forgetting (d = 0.5)</text>
+  <line x1="56" y1="176" x2="322" y2="176" stroke="var(--muted)" stroke-width="1.3" />
+  <line x1="56" y1="54" x2="56" y2="176" stroke="var(--muted)" stroke-width="1.3" />
+  <path d="M 62 66 Q 110 132 180 150 T 318 166" fill="none" stroke="var(--accent)" stroke-width="2.4" />
+  <path d="M 62 96 Q 110 148 180 160 T 318 171" fill="none" stroke="var(--muted)" stroke-width="1.8" stroke-dasharray="5 3" />
+  <circle cx="145" cy="138" r="4" fill="var(--accent)" />
+  <text x="200" y="88" fill="var(--accent)" font-size="11" font-weight="600">Rehearsed frame (2+ touches)</text>
+  <text x="200" y="106" fill="var(--muted)" font-size="11">Single touch (-2.30 at 100s)</text>
+  <text x="190" y="198" text-anchor="middle" fill="var(--muted)" font-size="11">Time elapsed since access (t - t_k)</text>
+
+  <rect x="372" y="14" width="336" height="206" rx="10" fill="var(--bg)" stroke="var(--border)" stroke-width="1.4" />
+  <text x="540" y="38" text-anchor="middle" fill="var(--text)" font-size="13" font-weight="700">Spreading + Fan Effect Attenuation</text>
+  <rect x="466" y="54" width="148" height="36" rx="8" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.6" />
+  <text x="540" y="76" text-anchor="middle" fill="var(--accent)" font-size="12" font-weight="700">Stack Source (W_j)</text>
+
+  <line x1="505" y1="90" x2="444" y2="144" stroke="var(--accent)" stroke-width="2" />
+  <line x1="540" y1="90" x2="540" y2="144" stroke="var(--accent)" stroke-width="1.6" />
+  <line x1="575" y1="90" x2="636" y2="144" stroke="var(--muted)" stroke-width="1.4" stroke-dasharray="4 3" />
+
+  <rect x="388" y="146" width="108" height="36" rx="6" fill="var(--bg-soft)" stroke="var(--accent)" />
+  <text x="442" y="168" text-anchor="middle" fill="var(--text)" font-size="11">Child 1 (+S_ji)</text>
+  <rect x="502" y="146" width="76" height="36" rx="6" fill="var(--bg-soft)" stroke="var(--border)" />
+  <text x="540" y="168" text-anchor="middle" fill="var(--text)" font-size="11">Child 2</text>
+  <rect x="586" y="146" width="108" height="36" rx="6" fill="var(--bg-soft)" stroke="var(--border)" />
+  <text x="640" y="168" text-anchor="middle" fill="var(--text)" font-size="11">Blocked Peer</text>
+  <text x="540" y="202" text-anchor="middle" fill="var(--muted)" font-size="11">fan = 1 -&gt; 1.60 | fan = 3 -&gt; 1.60 - ln(3) = 0.501</text>
+</svg>
+<figcaption>Figure 3: Power-law forgetting favors repeated recent work while fan attenuation limits spread from wide parent trees.</figcaption>
+</figure>
+
+<details>
+<summary>ACT-R equations &amp; exact invariant verification</summary>
+
+$$
+B_i(t) = \ln\!\left(\sum_{k=1}^{n_i} \max(t - t_{i,k},\, t_{\min})^{-d}\right), \qquad
+S_{ji} = \max\bigl(0,\, S_{\max} - \ln(\max(\text{fan}_j, 1))\bigr) \cdot w_{\text{kind}} \cdot w_{\text{edge}}
+$$
+
+$$
+A_i(t) = B_i(t) + \sum_{j \in \text{stack}} W_j S_{ji}, \qquad
+\text{norm}_i = \frac{1}{1 + \exp(-A_i / \tau)}
+$$
+
+Verified directly in `crates/bunyan-focus/tests/invariants.rs`:
+- Single touch `100 s` ago ($d = 0.5$): $B_i = \ln(100^{-0.5}) = \ln(0.1) = \mathbf{-2.3026}$.
+- Dual touches (`100 s` and `3600 s` ago): $B_i = \ln(0.1 + 1/60) = \mathbf{-2.1484}$.
+- Fan attenuation (`S_max = 1.6`): `fan = 1` spreads **`1.600`**; `fan = 3` spreads $1.6 - \ln(3) = \mathbf{0.5014}$.
+
+</details>
+
+---
+
+## 4. Dual Task DAG & Bottom-Up Weighted Rollup
+
+Conflating subtasks with blockers inside one graph creates broken plans. `bunyan-focus` separates two <Term id="dual-task-dag" lang="en">independent directed acyclic graphs (`DAG`s)</Term>:
+
+- **`Dominance` (`Parent -> Child`):** Decomposes parent initiatives into child sub-frames, validates acyclicity, and drives bottom-up <Term id="weighted-progress-rollup" lang="en">weighted progress rollup</Term> (excluding `Skipped` steps).
+- **`Precedence` (`Blocking -> Blocked`):** Connects steps or parent frames; unsatisfied parent blockers cascade down `Dominance` edges automatically so `ready_steps()` never leaks blocked child actions.
+
+<figure class="focus-figure">
+<svg class="focus-svg" viewBox="0 0 720 245" role="img" aria-label="Dual Dominance and Precedence DAG with weighted progress rollup">
+  <rect x="235" y="14" width="250" height="52" rx="8" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.6" />
+  <text x="360" y="35" text-anchor="middle" fill="var(--accent)" font-size="12.5" font-weight="700">Release v2 (42.9% rollup)</text>
+  <rect x="260" y="45" width="200" height="10" rx="5" fill="var(--bg)" stroke="var(--border)" />
+  <rect x="260" y="45" width="86" height="10" rx="5" fill="var(--accent)" />
+
+  <line x1="305" y1="66" x2="180" y2="102" stroke="var(--text)" stroke-width="1.8" />
+  <line x1="415" y1="66" x2="540" y2="102" stroke="var(--text)" stroke-width="1.8" />
+  <text x="218" y="82" fill="var(--muted)" font-size="10.5">Dominance</text>
+  <text x="462" y="82" fill="var(--muted)" font-size="10.5">Dominance</text>
+
+  <rect x="42" y="104" width="246" height="44" rx="8" fill="var(--bg-soft)" stroke="var(--accent)" stroke-width="1.4" />
+  <text x="165" y="124" text-anchor="middle" fill="var(--text)" font-size="12" font-weight="600">API Gateway (p=1.5, 100%)</text>
+  <text x="165" y="140" text-anchor="middle" fill="var(--accent)" font-size="10.5">[Done] Run load benchmark (w=2.0)</text>
+
+  <rect x="432" y="104" width="246" height="44" rx="8" fill="var(--bg-soft)" stroke="var(--border)" stroke-width="1.4" />
+  <text x="555" y="124" text-anchor="middle" fill="var(--text)" font-size="12" font-weight="600">Docs Refresh (p=1.0, 0%)</text>
+  <text x="555" y="140" text-anchor="middle" fill="var(--muted)" font-size="10.5">[Todo -&gt; Now Ready!] Publish changelog</text>
+
+  <line x1="288" y1="126" x2="430" y2="126" stroke="var(--accent)" stroke-width="1.8" stroke-dasharray="6 4" />
+  <polygon points="424,121 432,126 424,131" fill="var(--accent)" />
+  <text x="360" y="119" text-anchor="middle" fill="var(--accent)" font-size="10.5" font-weight="600">Precedence Blocker</text>
+
+  <rect x="110" y="174" width="500" height="54" rx="8" fill="var(--bg)" stroke="var(--border)" />
+  <text x="360" y="196" text-anchor="middle" fill="var(--text)" font-size="11.5" font-weight="600">Cycle Guard: adding Docs -&gt; Release returns CycleDetected &#123; kind, path &#125; cleanly</text>
+  <text x="360" y="215" text-anchor="middle" fill="var(--muted)" font-size="11">Parent blocker on API Gateway automatically locks child steps in Docs Refresh</text>
+</svg>
+<figcaption>Figure 4: Solid Dominance edges roll up completion bottom-up while dashed Precedence edges gate ready_steps().</figcaption>
+</figure>
+
+<details>
+<summary>Weighted progress rollup formula &amp; walkthrough verification</summary>
+
+$$
+\text{progress}(f) = \frac{\sum_{s \in \text{Done}(f)} w_s + \sum_{c \in \text{Children}(f)} (e_{fc} \cdot p_c)\,\text{progress}(c)}{\sum_{s \notin \text{Skipped}(f)} w_s + \sum_{c \in \text{Children}(f)} (e_{fc} \cdot p_c)}
+$$
+
+In `examples/walkthrough.rs`, `Release v2` holds its own `Todo` step (`s-tag`, weight `1.0`), child `API Gateway` (`priority = 1.5`, `100%` complete after `s-bench` finishes), and child `Docs Refresh` (`priority = 1.0`, `0%` complete):
+
+$$
+\text{progress}(\text{rel-v2}) = \frac{0 + 1.5(1.0) + 1.0(0.0)}{1.0 + 1.5 + 1.0} = \frac{1.5}{3.5} = \mathbf{42.86\%} \approx \mathbf{42.9\%}
+$$
+
+</details>
+
+---
+
+## 5. MCKP 4-Tier Context Packing Under Strict Token Budgets
+
+Instead of flat chronological truncation—or binary all-or-nothing <Term id="knapsack-selection" lang="en">knapsack selection</Term>—`bunyan-focus` models prompt assembly as a <Term id="mckp-tier-packing" lang="en">Multiple-Choice Knapsack Problem (`MCKP`)</Term> (**Sinha & Zoltners, 1979**):
+
+- Every non-archived frame offers four monotonically richer tiers: **`Tier0Micro`** (1-line status + ready count), **`Tier1Summary`** (+ summary &amp; next step), **`Tier2Plan`** (+ step checklist &amp; constraints), and **`Tier3Deep`** (+ recent turns).
+- **Floor reservation pass:** Reserves `Tier1Summary` for the active top frame and `pinned` frames, plus `Tier0Micro` for suspended stack frames, before passing residual capacity $B_{\text{rem}}$ to exact dynamic programming.
+
+<figure class="focus-figure">
+<svg class="focus-svg" viewBox="0 0 720 235" role="img" aria-label="MCKP 4-tier context packing under strict 260-token budget">
+  <text x="360" y="26" text-anchor="middle" fill="var(--text)" font-size="13" font-weight="700">Budget Allocation Under B = 260 Tokens (Used = 191 / 260)</text>
+
+  <rect x="20" y="46" width="680" height="44" rx="8" fill="var(--bg-soft)" stroke="var(--border)" />
+  <rect x="24" y="50" width="215" height="36" rx="6" fill="var(--accent)" />
+  <text x="131" y="72" text-anchor="middle" fill="var(--bg)" font-size="11.5" font-weight="700">Research (Active) Tier3: 66 tok</text>
+
+  <rect x="244" y="50" width="180" height="36" rx="6" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.5" />
+  <text x="334" y="72" text-anchor="middle" fill="var(--accent)" font-size="11.5" font-weight="700">Release v2 (Pinned) Tier3: 55</text>
+
+  <rect x="429" y="50" width="112" height="36" rx="6" fill="var(--bg)" stroke="var(--accent)" />
+  <text x="485" y="72" text-anchor="middle" fill="var(--text)" font-size="11">API GW: 34</text>
+
+  <rect x="546" y="50" width="118" height="36" rx="6" fill="var(--bg)" stroke="var(--border)" />
+  <text x="605" y="72" text-anchor="middle" fill="var(--text)" font-size="11">Docs: 36</text>
+
+  <rect x="20" y="114" width="155" height="96" rx="8" fill="var(--bg-soft)" stroke="var(--border)" />
+  <text x="97" y="138" text-anchor="middle" fill="var(--text)" font-size="12" font-weight="700">Tier 0 · Micro</text>
+  <text x="97" y="158" text-anchor="middle" fill="var(--muted)" font-size="10.5">ID, title, status</text>
+  <text x="97" y="175" text-anchor="middle" fill="var(--muted)" font-size="10.5">progress %, ready count</text>
+  <text x="97" y="196" text-anchor="middle" fill="var(--accent)" font-size="10.5" font-weight="600">gain = 0.35 (Stack floor)</text>
+
+  <rect x="195" y="114" width="155" height="96" rx="8" fill="var(--bg-soft)" stroke="var(--accent)" />
+  <text x="272" y="138" text-anchor="middle" fill="var(--accent)" font-size="12" font-weight="700">Tier 1 · Summary</text>
+  <text x="272" y="158" text-anchor="middle" fill="var(--text)" font-size="10.5">Goal summary +</text>
+  <text x="272" y="175" text-anchor="middle" fill="var(--text)" font-size="10.5">top ready / blocker</text>
+  <text x="272" y="196" text-anchor="middle" fill="var(--accent)" font-size="10.5" font-weight="600">gain = 0.70 (Active floor)</text>
+
+  <rect x="370" y="114" width="155" height="96" rx="8" fill="var(--bg-soft)" stroke="var(--border)" />
+  <text x="447" y="138" text-anchor="middle" fill="var(--text)" font-size="12" font-weight="700">Tier 2 · Plan</text>
+  <text x="447" y="158" text-anchor="middle" fill="var(--muted)" font-size="10.5">All step statuses +</text>
+  <text x="447" y="175" text-anchor="middle" fill="var(--muted)" font-size="10.5">invariant constraints</text>
+  <text x="447" y="196" text-anchor="middle" fill="var(--accent)" font-size="10.5" font-weight="600">gain = 0.90</text>
+
+  <rect x="545" y="114" width="155" height="96" rx="8" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.5" />
+  <text x="622" y="138" text-anchor="middle" fill="var(--accent)" font-size="12" font-weight="700">Tier 3 · Deep</text>
+  <text x="622" y="158" text-anchor="middle" fill="var(--text)" font-size="10.5">Full plan + last 3</text>
+  <text x="622" y="175" text-anchor="middle" fill="var(--text)" font-size="10.5">verbatim recent turns</text>
+  <text x="622" y="196" text-anchor="middle" fill="var(--accent)" font-size="10.5" font-weight="600">gain = 1.00</text>
+</svg>
+<figcaption>Figure 5: MCKP picks one optimal detail tier per frame under strict budget B after locking active and pinned floor guarantees.</figcaption>
+</figure>
+
+<details>
+<summary>MCKP mathematical formulation &amp; adversarial benchmark results</summary>
+
+$$
+\max_{\{k_i\}} \sum_{i=1}^{N} u_{i, k_i}
+\quad\text{s.t.}\quad
+\sum_{i=1}^{N} c_{i, k_i} \le B, \qquad
+k_i \ge k_i^{\text{floor}} \;\; (\forall i)
+$$
+
+| Adversarial Test (`tests/benchmark.rs`) | What Was Tested | `bunyan-focus` Result |
+| --- | --- | --- |
+| `b01` Noisy topic interleaving | `Hotfix` ↔ `Release v2` with shared cross-words | **`7 / 7` (`100%`)**, **`2`** stack switches only (beats static recency) |
+| `b02` Tangential offshoot flood | `5` single-turn tangents + `2` recurring threads | **`0%` stack pollution** from tangents; **`100%`** promotion of recurring threads |
+| `b03` Ambiguous turn protection | Equal-overlap query + bare `"check that"` | **`100%` safe `Abstain`** (`0` silent misroutes or bogus candidates) |
+| `b04` Dual DAG &amp; cycle gauntlet | 3-level rollup + parent/step blockers + cycles | Exact `0.125` root rollup; cycles rejected cleanly with path |
+| `b05` Compaction recovery (`160..480` tok) | Active + pinned + stack vs flat recency truncation | **`100%` stack survival**, strictly higher utility under tight budgets |
+
+</details>
+
+---
+
+## 6. Cargo Features, MCP Tools & Honest Boundaries
+
+`bunyan-focus` exposes zero-I/O `default = []` (`serde` + `thiserror`), `sqlite` (`SqliteFocusStore` with WAL, foreign keys, and schema migrations), and `mcp` (`McpDispatcher` + `bunyan-focus-mcp` stdio server exposing `focus_create_frame`, `focus_route_turn`, `focus_transition`, `focus_update_dag`, `focus_pack_context`, `focus_inspect`).
+
+<details>
+<summary>Quick Rust usage snippet &amp; module reading order</summary>
+
+```rust
+use bunyan_focus::{FocusEngine, FocusFrame, ScopeId, Timestamp, TurnRecord};
+
+let scope = ScopeId::new("workspace");
+let t0 = Timestamp::from_ymd_hms(2026, 12, 6, 9, 0, 0);
+let mut engine = FocusEngine::new(scope.clone());
+
+engine.create_frame(
+    FocusFrame::new("rel-v2", scope.clone(), "Release v2", t0).with_pinned(true),
+    true,
+)?;
+let receipt = engine.route_turn(TurnRecord::new(
+    "t-1",
+    scope,
+    "Release v2 smoke suite green",
+    t0.plus_mins(2),
+))?;
+let packed = engine.pack_context(220, t0.plus_mins(3))?;
+assert!(packed.used_tokens <= 220);
+# let _ = receipt;
+# Ok::<(), bunyan_focus::FocusError>(())
+```
+
+1. `src/frame.rs` — core IDs, frames, steps, dual edges, turns, candidates, events, snapshots.
+2. `src/ports.rs` — `LexicalTurnScorer` (`BM25`), `EmbeddingTurnScorer`, `ClassifierTurnScorer`, `CandidateSignalExtractor`.
+3. `src/activation.rs` — `ACT-R` base-level decay &amp; fan-effect spreading.
+4. `src/router.rs` — Grosz &amp; Sidner stack + Sticky-CRP 3-way gate + promotion.
+5. `src/dag.rs` — cycle-checked `Dominance` / `Precedence` DAGs, `ready_steps`, weighted rollup.
+6. `src/packer.rs` — floor-constrained 4-tier `MCKP` dynamic program.
+7. `src/engine.rs` — `FocusEngine` state machine &amp; `FocusStore` port.
+
+</details>
+
+**Honest failure boundaries:**
+- Pure lexical mode (`LexicalTurnScorer`) relies on token overlap; pure synonym shifts without shared terms require plugging in `EmbeddingTurnScorer` or `ClassifierTurnScorer`.
+- Genuine one-shot topic switches stay in `CandidateFrame` until reinforced twice (`promotion_threshold = 2`) or manually promoted via `promote_candidate`.
+- Built-in deterministic token estimation (`ceil(words * 4 / 3)`) avoids tokenizer dependencies, so callers targeting exact BPE ceilings should keep ~10% budget headroom.

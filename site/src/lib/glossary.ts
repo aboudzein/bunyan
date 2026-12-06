@@ -34,6 +34,11 @@ export const MODULE_META: Record<
     enPath: withBase('/wake/'),
     arPath: withBase('/ar/wake/'),
   },
+  focus: {
+    crateName: 'bunyan-focus',
+    enPath: withBase('/focus/'),
+    arPath: withBase('/ar/focus/'),
+  },
 };
 
 export async function getSortedGlossary(): Promise<GlossaryEntry[]> {

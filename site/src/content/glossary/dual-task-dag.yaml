@@ -1,0 +1,29 @@
+en:
+  title: "Dual Task DAG (Dominance & Precedence)"
+  short_intuition: "Separating parent-child goal decomposition (`Dominance`) from blocking dependencies (`Precedence`) across two cycle-checked directed acyclic graphs."
+  real_life_example: "`Release v2` decomposes via `Dominance` into `API Gateway` and `Docs Refresh`, while `Precedence` keeps `Publish API changelog` out of `ready_steps()` until `Run load benchmark` turns `Done`."
+  full_explanation: |
+    Mixing parent-child subtasks and prerequisite blockers inside a single untyped graph blurs two incompatible meanings: completing a blocker unlocks sibling work, whereas decomposing a goal splits work into weighted children.
+
+    Following **Grosz & Sidner (1986)** intentional structure, `bunyan-focus` validates `Dominance` (`Parent -> Child`) and `Precedence` (`Blocking -> Blocked`) edges independently—rejecting self-loops and multi-hop cycles with exact `CycleDetected` paths.
+
+    Unsatisfied parent-frame `Precedence` blockers cascade down `Dominance` edges automatically, guaranteeing `ready_steps()` surfaces only truly unblocked actionable steps.
+
+ar:
+  title: "المخطط اللا-دوري المزدوج (Dual Task DAG)"
+  short_intuition: "فصل شجرة تقسيم الأهداف (`Dominance`: أب إلى ابن) عن شبكة الاعتماديات والحواجز (`Precedence`: مانع إلى ممنوع) مع كشف أي حلقة مفرغة قبل وقوعها."
+  real_life_example: "`Release v2` ينقسم بعلاقة `Dominance` إلى `API Gateway` و`Docs Refresh`، بينما تمنع علاقة `Precedence` خطوة نشر التوثيق من الظهور في `ready_steps()` حتى ينتهي اختبار الحمل أولًا."
+  full_explanation: |
+    دمج علاقات التفرّع (أب/ابن) مع علاقات الانتظار (خطوة تمنع أخرى) في رسم واحد يربك الجدولة وحساب الإنجاز. لذلك يفصل `bunyan-focus` بين **رسمَي `DAG` (مخطط موجّه بلا حلقات)** مستقلَّين:
+
+    - **رسم الهيمنة (`Dominance`):** يربط الهدف الكبير بمهامه الفرعية لحساب التقدّم التراكمي ونقل الموانع للأسفل.
+    - **رسم الأسبقية (`Precedence`):** يحدّد أي خطوة أو إطار ينتظر إتمام عقدة أخرى قبل أن يصبح جاهزًا للتنفيذ (`ready_steps`).
+
+    ويرفض المحرك أي حافة تغلق دائرة (`CycleDetected`) مع إظهار مسار الحلقة الدقيق.
+
+related:
+  - weighted-progress-rollup
+  - act-r-activation
+  - discourse-focus-stack
+modules:
+  - focus

@@ -1,0 +1,26 @@
+en:
+  title: "ACT-R Base-Level & Spreading Activation"
+  short_intuition: "Scoring how salient each task frame is in working memory by combining power-law rehearsal decay `B_i` with fan-attenuated spreading from the active focus stack."
+  real_life_example: "A child frame `Docs Refresh` linked to active `Release v2` receives `+0.544` spreading activation (`S_max - ln(fan)`), lifting it above forgotten background chores."
+  full_explanation: |
+    Grounded in **Anderson & Lebiere (1998)** and **Anderson et al. (2004)** (`ACT-R` cognitive architecture), `bunyan-focus` computes working-memory salience `A_i` from two additive terms:
+
+    1. **Base-level activation `B_i(t) = ln(sum_k max(t - t_k, t_min)^(-d))`** captures power-law forgetting (`d = 0.5`): frequent and recent touches keep frames warm smoothly over hours.
+    2. **Spreading activation `sum_j W_j * S_{ji}`** flows along `Dominance` and `Precedence` links from frames sitting on the focus stack, attenuated by the **fan effect** `S_max - ln(fan_j)` so wide trees never flood unrelated siblings.
+
+ar:
+  title: "تنشيط ACT-R القاعدي والمنتشر (ACT-R Activation)"
+  short_intuition: "حساب درجة حضور كل مهمة في الذاكرة عبر دمج التذكّر الزمني (`B_i`) مع الانتشار عبر الروابط (`Spreading`) وتخفيف «أثر المروحة» (`Fan Effect`)."
+  real_life_example: "مهمة فرعية مثل `Docs Refresh` متصلة بالإطار النشط `Release v2` تكسب رصيد انتشار `+0.544` يرفع أولويتها فوق المهام المنسية، مع تناقص هذا الأثر لو تشعّب الأب إلى فروع كثيرة."
+  full_explanation: |
+    مستوحًى من البنية المعرفية **`ACT-R` (أندرسون وليبيير 1998)** التي تحاكي الذاكرة البشرية العاملة، يقيس المحرك درجة يقظة كل إطار `A_i` من جزأين:
+
+    1. **التنشيط القاعدي (`B_i`):** يجمع أثر كل مرّة لُمست فيها المهمة بصيغة قوى متناقصة `t^(-d)` (`d = 0.5`)، فيكافئ التكرار والحداثة معًا.
+    2. **التنشيط المنتشر (`Spreading Activation`):** يتدفّق من المهام الموجودة على مكدّس التركيز عبر روابط الأبوّة (`Dominance`) والاعتمادية (`Precedence`)، مع تخفيضه لوغاريتميًا بعدد التفرعات (**أثر المروحة `Fan Effect`**) كي لا تغرق المهام الكبيرة كل ما حولها.
+
+related:
+  - dual-task-dag
+  - mckp-tier-packing
+  - discourse-focus-stack
+modules:
+  - focus

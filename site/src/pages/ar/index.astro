@@ -1,0 +1,136 @@
+---
+import Base from '../../layouts/Base.astro';
+import LangSwitch from '../../components/LangSwitch.astro';
+import { SITE, withBase } from '../../consts';
+import { SITE_ORIGIN } from '../../lib/glossary';
+import { getCollection } from 'astro:content';
+
+const enModules = (
+  await getCollection('modules', ({ data }) => data.lang === 'en')
+).sort((a, b) => a.data.crateName.localeCompare(b.data.crateName));
+
+const arByCrate = new Map(
+  (await getCollection('modules', ({ data }) => data.lang === 'ar')).map((entry) => [
+    entry.data.crateName,
+    entry,
+  ]),
+);
+
+const cards = enModules.map((enMod) => {
+  const arMod = arByCrate.get(enMod.data.crateName);
+  return {
+    crateName: enMod.data.crateName,
+    description:
+      arMod?.data.description ??
+      'ذاكرة المفاهيم البشرية والتكرار المتباعد (FSRS-5 + شبكة Zettelkasten) — الشرح متاح بالنسخة الإنجليزية.',
+    repoPath: enMod.data.repoPath,
+    href: arMod ? withBase(`/ar/${enMod.id}/`) : withBase(`/${enMod.id}/`),
+    hasArabic: Boolean(arMod),
+    enHref: withBase(`/${enMod.id}/`),
+  };
+});
+
+const plannedModules = [
+  {
+    crateName: 'bunyan-provenance',
+    description:
+      'تتبّع أصل الادّعاءات وربط المقتطفات برسوم توثيق قابلة للتحقّق تُرجِع كل عبارة إلى مصدرها الأول.',
+  },
+];
+
+const enUrl = `${SITE_ORIGIN}${withBase('/')}`;
+const arUrl = `${SITE_ORIGIN}${withBase('/ar/')}`;
+---
+
+<Base
+  title="بُنيان — وحدات Rust معمارية للقراءة والتركيب"
+  description="بُنيان: مساحة عمل Rust متعددة الحزم من لبنات مستقلة مبنية من المبادئ الأولى مع شروح بصرية ومعجم ثنائي اللغة."
+  lang="ar"
+  alternates={{ en: enUrl, ar: arUrl }}
+>
+  <section class="intro">
+    <div class="glossary-head-top">
+      <h1>
+        <span class="arabic-heading">بُنيان</span>
+        <span dir="ltr">Bunyan</span>
+      </h1>
+      <LangSwitch lang="ar" enHref={withBase('/')} arHref={withBase('/ar/')} />
+    </div>
+    <div class="epigraph">
+      <p class="epigraph-ar">البُنيان: البناء المُحكَم يُشدّ بعضه بعضاً</p>
+      <p class="epigraph-en" dir="ltr">
+        <em>Bunyan</em> — a sound structure laid stone upon stone, where each course braces the next.
+      </p>
+    </div>
+    <p>
+      «بُنيان» مساحة عمل Rust بحثية مفتوحة تتكوّن من لبنات مستقلة قابلة للتركيب، كُتبت لتُقرأ من المبادئ الأولى — شيفرة نقية بلا تعقيد، ومعادلات مشروحة بوضوح، وحدود فشل صريحة، ونواة صافية بلا اعتماد على قواعد بيانات أو شبكات افتراضيًا.
+    </p>
+    <p class="muted">
+      <a href={SITE.github}>مستودع GitHub</a> ·{' '}
+      <a href={withBase('/ar/focus/')}>اقرأ أحدث وحدة (التركيز) ←</a> ·{' '}
+      <a href={withBase('/ar/glossary/')}>المعجم التقني ثنائي اللغة</a>
+    </p>
+  </section>
+
+  <section>
+    <h2 class="section-title">الوحدات المتاحة</h2>
+    <ul class="module-list">
+      {
+        cards.map((mod) => (
+          <li class="module-card">
+            <div class="module-card-head">
+              <span class="module-name" dir="ltr">{mod.crateName}</span>
+              <span class="badge">مباشر</span>
+            </div>
+            <p class="module-desc">{mod.description}</p>
+            <div class="module-links">
+              {mod.hasArabic ? (
+                <a href={mod.href}>اقرأ الشرح العربي ←</a>
+              ) : (
+                <a href={mod.enHref}>اقرأ الشرح (EN) ←</a>
+              )}
+              <a href={mod.enHref} dir="ltr">English</a>
+              <a href={`${SITE.github}/tree/main/${mod.repoPath}`}>شيفرة الحزمة</a>
+              <a href={`${SITE.github}/blob/main/${mod.repoPath}/examples/walkthrough.rs`}>مثال تطبيقي</a>
+            </div>
+          </li>
+        ))
+      }
+    </ul>
+  </section>
+
+  <section>
+    <h2 class="section-title">الركائز المخطّطة</h2>
+    <ul class="module-list">
+      {
+        plannedModules.map((mod) => (
+          <li class="module-card">
+            <div class="module-card-head">
+              <span class="module-name" dir="ltr">{mod.crateName}</span>
+              <span class="badge badge-planned">قريبًا</span>
+            </div>
+            <p class="module-desc muted">{mod.description}</p>
+          </li>
+        ))
+      }
+    </ul>
+  </section>
+
+  <section>
+    <h2 class="section-title">كيف تقرأ أي حزمة في بُنيان</h2>
+    <ol class="reading-steps">
+      <li>
+        ابدأ بالشرح البصري هنا لفهم الحدس العملي والمفاهيم الأساسية عبر أمثلة واقعية قبل المعادلات.
+      </li>
+      <li>
+        تصفّح ملف <code dir="ltr">crates/&lt;name&gt;/docs/CONCEPTS.md</code> وسجل القرارات <code dir="ltr">ADR-0001</code> للاطلاع على المراجع وحدود النموذج.
+      </li>
+      <li>
+        اتبع جولة القراءة المرتّبة داخل <code dir="ltr">crates/&lt;name&gt;/src/lib.rs</code> من اللبنات الأولية حتى الواجهة الموحدة.
+      </li>
+      <li>
+        شغّل <code dir="ltr">cargo run -p &lt;crate&gt; --example walkthrough</code> وتتبّع كل انتقال حالة خطوة بخطوة.
+      </li>
+    </ol>
+  </section>
+</Base>

@@ -12,12 +12,13 @@ const path = Astro.url.pathname;
 const links =
   lang === 'ar'
     ? [
-        { href: withBase('/'), label: 'الوحدات', exact: true },
+        { href: withBase('/ar/'), label: 'الوحدات', exact: true },
         { href: withBase('/mnemonic/'), label: 'Mnemonic', exact: false },
         { href: withBase('/ar/ground/'), label: 'التثبيت', exact: false },
         { href: withBase('/ar/revision/'), label: 'المراجعة', exact: false },
         { href: withBase('/ar/compact/'), label: 'الضغط', exact: false },
         { href: withBase('/ar/wake/'), label: 'اليقظة', exact: false },
+        { href: withBase('/ar/focus/'), label: 'التركيز', exact: false },
         { href: withBase('/ar/glossary/'), label: 'المعجم', exact: false },
       ]
     : [
@@ -27,15 +28,17 @@ const links =
         { href: withBase('/revision/'), label: 'Revision', exact: false },
         { href: withBase('/compact/'), label: 'Compact', exact: false },
         { href: withBase('/wake/'), label: 'Wake', exact: false },
+        { href: withBase('/focus/'), label: 'Focus', exact: false },
         { href: withBase('/glossary/'), label: 'Glossary', exact: false },
       ];
 
 const navLabel = lang === 'ar' ? 'التنقّل الرئيسي' : 'Main';
 const themeLabel = lang === 'ar' ? 'تبديل المظهر اللوني' : 'Switch colour theme';
+const homeHref = lang === 'ar' ? withBase('/ar/') : withBase('/');
 ---
 
 <header class="site-header">
-  <a class="site-name" href={withBase('/')}>
+  <a class="site-name" href={homeHref}>
     <span>{SITE.shortTitle}</span>
     <span class="arabic-mark" lang="ar" dir="rtl">{SITE.arabicTitle}</span>
   </a>

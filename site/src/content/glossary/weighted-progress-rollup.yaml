@@ -1,0 +1,25 @@
+en:
+  title: "Weighted Progress Rollup"
+  short_intuition: "Aggregating completion `[0, 1]` bottom-up from non-skipped leaf steps through weighted sub-frames in reverse topological order."
+  real_life_example: "In `Release v2` (own step weight `1.0` todo, `API Gateway` priority `1.5` at `100%`, `Docs Refresh` priority `1.0` at `0%`), completion rolls up cleanly to `1.5 / 3.5 = 42.9%`."
+  full_explanation: |
+    Counting raw completed checkboxes misrepresents real projects when one leaf task (`Run load benchmark`, weight `2.0`) carries twice the effort of another, or when an abandoned step is marked `Skipped`.
+
+    `compute_progress_rollup()` traverses the `Dominance` DAG in reverse topological order (leaves first, parents last): each frame sums `Done` vs non-`Skipped` own step weights plus each non-archived child frame weighted by `edge.weight * child.priority`.
+
+    Parent goals update automatically the instant any leaf step flips to `Done` or `Skipped`, without manual status propagation.
+
+ar:
+  title: "الجمع التراكمي الموزون للتقدّم (Weighted Progress Rollup)"
+  short_intuition: "حساب نسبة إنجاز الأهداف الكبيرة تلقائيًا من الأسفل للأعلى اعتمادًا على وزن كل خطوة وأولوية كل مهمة فرعية مع استثناء الخطوات المتجاوَزة (`Skipped`)."
+  real_life_example: "عندما يُنهي إطار `API Gateway` (أولوية `1.5`) مهمته بالكامل بينما يبقى `Docs Refresh` (`1.0`) وخطوة الإطلاق (`1.0`) عند الصفر، يُحسب إنجاز `Release v2` بدقة: `1.5 / 3.5 = 42.9%`."
+  full_explanation: |
+    عدّ المربعات المكتملة بعددها المجرد يظلم المهام الثقيلة؛ إذ قد تساوي خطوة واحدة ضعف جهد خطوتين أخريين، وقد تُلغى خطوة بتصنيفها `Skipped` (متجاوَزة) دون أن يعني ذلك تأخرًا.
+
+    تسير دالة `compute_progress_rollup()` على شجرة `Dominance` من الأوراق السفلية صعودًا للأب، فتجمع أوزان الخطوات المنجزة (`Done`) مقسومةً على غير المتجاوَزة، وتضيف إليها نسبة تقدّم الأبناء مضروبة في `edge.weight * child.priority`، فيظهر التقدّم الحقيقي في كل لحظة آليًا.
+
+related:
+  - dual-task-dag
+  - act-r-activation
+modules:
+  - focus

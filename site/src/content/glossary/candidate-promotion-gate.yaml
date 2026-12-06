@@ -1,0 +1,28 @@
+en:
+  title: "Candidate Promotion Gate"
+  short_intuition: "Holding a single off-topic remark in a provisional candidate bucket until recurring turns reinforce it enough to earn a real `FocusFrame`."
+  real_life_example: "A one-off message `'Weekly Budget Review: check Q4 travel receipts'` becomes a `CandidateFrame` (`reinforcements = 1`) leaving the stack untouched, while two turns on `'Research Paper Draft'` promote it (`reinforcements = 2`)."
+  full_explanation: |
+    Spawning a permanent task frame on the first off-topic tangent floods the workspace and focus stack with dead one-line threads like lunch plans or passing reminders.
+
+    The **Candidate Promotion Gate** routes novel off-topic turns into lightweight `CandidateFrame` records first. When later turns match the same keywords or centroid embedding (`jaccard >= candidate_match_threshold`), the candidate reinforces (`reinforcements += 1`).
+
+    Only once reinforcements reach `promotion_threshold` (default `2`)—or an explicit `promote_candidate` call occurs—does it materialize into a full `FocusFrame` and push onto the focus stack.
+
+ar:
+  title: "بوابة ترقية الموضوعات المرشّحة (Candidate Promotion Gate)"
+  short_intuition: "إبقاء الملاحظة الجانبية العابرة في غرفة انتظار مؤقتة حتى تتكرّر مرتين على الأقل قبل تحويلها إلى مهمة رسمية داخل المكدّس."
+  real_life_example: "رسالة واحدة عابرة مثل `'Weekly Budget Review'` تبقى كإطار مرشّح `CandidateFrame` برصيد `1` دون لمس المكدّس؛ أمّا حديث `'Research Paper Draft'` الذي تكرّر في جولتين فيترقّى رسميًا إلى `FocusFrame` في الجولة الثانية."
+  full_explanation: |
+    إنشاء ملف مهمة كامل عند أول جملة جانبية عابرة يملأ مساحة العمل بعشرات الخيوط الميتة التي ذُكرت مرّة واحدة ولم تعد أبدًا.
+
+    لذلك تضع **بوابة الترقية (`Candidate Promotion Gate`)** أيّ موضوع جديد في قائمة خفيفة اسمها `CandidateFrame` (إطار مرشّح مؤقت). وإذا عاد المستخدم للحديث في نفس الكلمات المفتاحية أو نفس المتجه الدلالي يرتفع عدّاد التعزيز (`reinforcements`).
+
+    ولا يترقّى المرشّح إلى إطار رسمي `FocusFrame` ويدخل مكدّس التركيز إلّا عند بلوغ حدّ الترقية (`promotion_threshold = 2` افتراضيًا) أو عند الترقية اليدوية الصريحة، ما يحافظ على نظافة الذاكرة العاملة بنسبة `100%`.
+
+related:
+  - three-way-routing-gate
+  - sticky-crp
+  - discourse-focus-stack
+modules:
+  - focus

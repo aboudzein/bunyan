@@ -1,0 +1,27 @@
+en:
+  title: "3-Way Turn Routing Gate"
+  short_intuition: "Choosing cleanly between `Attach`, `CreateCandidate`, and `Abstain` so ambiguous or vague turns never silently mutate the wrong task."
+  real_life_example: "An unclear `'error rate latency metrics check'` matching both `Release v2` and `Hotfix`—or bare `'check that'`—triggers `Abstain` instead of forcing a silent misroute."
+  full_explanation: |
+    Binary classifiers must either attach a turn to an existing frame or start a new one—forcing guesswork whenever two frames overlap closely or the utterance is a bare pronoun (`"check that"`).
+
+    `bunyan-focus` applies a **3-way routing gate** (`Attach | CreateCandidate | Abstain`):
+    - **`Attach`** fires only when the winner clears `attach_threshold`, beats the runner-up by `min_margin` (`>= 0.15`), beats `P(new)`, and avoids an equal-affinity tie.
+    - **`CreateCandidate`** fires when `P(new) >= new_topic_threshold` with informative content tokens.
+    - **`Abstain`** fires everywhere inside the ambiguity zone, surfacing top `AbstainCandidate`s cleanly so the caller can clarify.
+
+ar:
+  title: "بوابة التوجيه الثلاثية (3-Way Turn Routing Gate)"
+  short_intuition: "قرار ثلاثي الاختيارات (`إلحاق` أو `إنشاء مرشّح` أو `امتناع عن الترجيح`) يمنع تخمين الوجهة الخاطئة عندما تتساوى الاحتمالات أو يكون الكلام غامضًا."
+  real_life_example: "عبارة مبهمة مثل `'check that'` أو جملة تطابق مهمتَين بالتساوي تدفع النظام إلى `Abstain` (الامتناع وعرض الخيارات) بدل ربطها بمهمة خطأ بصمت."
+  full_explanation: |
+    التصنيف الثنائي يُجبر النظام إما على إلصاق الرسالة بأقرب مهمة وإما على فتح مهمة جديدة، وهذا يسبّب أخطاءً صامتة كلّما تداخل موضوعان أو جاءت عبارة قصيرة مثل «راجع تلك النقطة».
+
+    تعتمد `bunyan-focus` **بوابة توجيه ثلاثية (`3-Way Gate`)**: تقبل الإلحاق (`Attach`) فقط إذا تجاوزت النسبة حدّ الثقة وتقدّمت بفارق واضح (`min_margin = 0.15`) دون تعادل دلالي؛ وتفتح مرشّحًا (`CreateCandidate`) عند غلبة `P(new)` مع وجود كلمات كافية؛ وتمتنع (`Abstain`) في المنطقة الرمادية مع إبراز أقرب المرشّحين للمستخدم.
+
+related:
+  - sticky-crp
+  - candidate-promotion-gate
+  - bayes-risk-gate
+modules:
+  - focus

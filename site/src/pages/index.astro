@@ -1,6 +1,8 @@
 ---
 import Base from '../layouts/Base.astro';
+import LangSwitch from '../components/LangSwitch.astro';
 import { SITE, withBase } from '../consts';
+import { SITE_ORIGIN } from '../lib/glossary';
 import { getCollection } from 'astro:content';
 
 const liveModules = (
@@ -20,14 +22,20 @@ const plannedModules = [
       'Claim lineage, excerpt grounding, and verifiable citation graphs connecting assertions back to primary sources.',
   },
 ];
+
+const enUrl = `${SITE_ORIGIN}${withBase('/')}`;
+const arUrl = `${SITE_ORIGIN}${withBase('/ar/')}`;
 ---
 
-<Base>
+<Base alternates={{ en: enUrl, ar: arUrl }}>
   <section class="intro">
-    <h1>
-      <span>Bunyan</span>
-      <span class="arabic-heading" lang="ar" dir="rtl">بُنيان</span>
-    </h1>
+    <div class="glossary-head-top">
+      <h1>
+        <span>Bunyan</span>
+        <span class="arabic-heading" lang="ar" dir="rtl">بُنيان</span>
+      </h1>
+      <LangSwitch lang="en" enHref={withBase('/')} arHref={withBase('/ar/')} />
+    </div>
     <div class="epigraph">
       <p class="epigraph-ar" lang="ar" dir="rtl">البُنيان: البناء المُحكَم يُشدّ بعضه بعضاً</p>
       <p class="epigraph-en">

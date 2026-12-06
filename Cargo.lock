@@ -25,6 +25,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "bunyan-focus"
+version = "0.1.0"
+dependencies = [
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
 name = "bunyan-ground"
 version = "0.1.0"
 dependencies = [

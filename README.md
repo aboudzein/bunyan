@@ -21,6 +21,7 @@ Each crate ships a zero-I/O core by default, with optional `sqlite` and `mcp` Ca
 | [`bunyan-revision`](crates/bunyan-revision) | **Live** | Bi-temporal AGM belief revision, epistemic entrenchment, conflict handling, and Doyle TMS cascades (+ optional `sqlite` & `mcp` server) | [aboudzein.github.io/bunyan/revision/](https://aboudzein.github.io/bunyan/revision/) |
 | [`bunyan-compact`](crates/bunyan-compact) | **Live** | Zero-I/O observation masking, epistemic pruning, IB knapsack selection, 4-layer KV-cache stratification, and lossless MemGPT disk paging (+ optional `sqlite` & `mcp` server) | [aboudzein.github.io/bunyan/compact/](https://aboudzein.github.io/bunyan/compact/) |
 | [`bunyan-wake`](crates/bunyan-wake) | **Live** | 3-tier salience cascade, Value of Computation gating, leaky integrate-and-fire coalescing, online `NO_REPLY` calibration, and durable leases (+ optional `sqlite` & `mcp` server) | [aboudzein.github.io/bunyan/wake/](https://aboudzein.github.io/bunyan/wake/) |
+| [`bunyan-focus`](crates/bunyan-focus) | **Live** | Discourse focus stack (Grosz & Sidner), Sticky-CRP 3-way routing + candidate promotion, `ACT-R` activation, dual `Precedence`/`Dominance` DAGs, and 4-tier `MCKP` context packing (+ optional `sqlite` & `mcp` server) | [aboudzein.github.io/bunyan/focus/](https://aboudzein.github.io/bunyan/focus/) |
 | `bunyan-provenance` | Planned | Claim lineage, excerpt grounding, and verifiable citation graphs | — |
 
 ## Human Reading Guide
@@ -56,6 +57,9 @@ cargo run -p bunyan-compact --example walkthrough
 
 # Run the 24-hour salience cascade and VoC simulation for bunyan-wake
 cargo run -p bunyan-wake --example walkthrough
+
+# Run the multi-topic interleaving, DAG rollup, and MCKP packing walkthrough for bunyan-focus
+cargo run -p bunyan-focus --example walkthrough
 
 # Build local API documentation with zero missing-docs warnings
 cargo doc --workspace --all-features --no-deps --open

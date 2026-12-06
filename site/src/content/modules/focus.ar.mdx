@@ -1,0 +1,393 @@
+---
+title: "bunyan-focus: مكدّس التركيز الحواري، والتوجيه اللزج، وتعبئة السياق MCKP"
+crateName: "bunyan-focus"
+description: "شرح مبسّط لحزمة bunyan-focus: مكدّس التركيز (Focus Stack)، والتوجيه اللزج ثلاثي القرارات Sticky-CRP، وتنشيط ACT-R، ومخطط المهام المزدوج DAG، وتعبئة السياق MCKP."
+date: 2026-12-06
+status: "live"
+repoPath: "crates/bunyan-focus"
+lang: "ar"
+---
+
+import Term from '../../components/Term.astro';
+
+`bunyan-focus` هي الركن السادس في منظومة «بُنيان». فبينما تضغط [`bunyan-compact`](../compact/) النصوص الطويلة وتقرّر [`bunyan-wake`](../wake/) *متى* يستيقظ المساعد، تحافظ `bunyan-focus` على **ترابط انتباه المحادثة**: تعرف أيّ مهمة تتصدّر النقاش الآن، تمنع الملاحظات الجانبية العابرة من تلويث قائمة المهام، تحترم موانع الترتيب بين الخطوات، وتضغط الذاكرة في سياق محدود دون نسيان المهام المعلّقة.
+
+تعمل الحزمة [`crates/bunyan-focus`](https://github.com/aboudzein/bunyan/tree/main/crates/bunyan-focus) كنواة Rust نقية بدون ملفات أو شبكة (`default = []`: البناء الافتراضي الخالص)، خلف <Term id="hexagonal-port" lang="ar">منافذ سداسية (`Hexagonal Ports`)</Term> مع <Term id="cargo-feature-flag" lang="ar">خيارات تفعيل اختيارية</Term> لحفظ الحالة في `SQLite` (ملف قاعدة بيانات محلي) وتشغيل خادم `MCP` (بروتوكول ربط الأدوات بالوكلاء عبر `stdio`).
+
+---
+
+## قبل النظرية: مثال من الواقع (المدخل ← ماذا يحدث ← المخرج)
+
+تخيّل مساعدًا يدير معك يوم عمل هندسي متشابك داخل نطاق واحد `ScopeId("engineering-day")` تتداخل فيه أربعة مواضيع مختلفة.
+
+<div class="example-box">
+
+**نقطة البداية:**
+
+- تفتح مشروع **"Release v2"** (`rel-v2`: إطلاق الإصدار الثاني، مثبّت `pinned`) وتقسّمه إلى فرعَين: **"API Gateway"** (`api-gw`) و**"Docs Refresh"** (`docs-ref`).
+- خطوة «نشر سجل التغييرات» (`s-docs`) متوقفة حتى ينتهي «اختبار الحمل» (`s-bench`) أولًا.
+
+**المدخل (جولات متداخلة):**
+
+1. **`09:05`** — مقاطعة طارئة: *"Hotfix Latency Bug: ارتفاع مفاجئ في زمن استجابة مجمّع الاتصالات"*.
+2. **`09:10`** — شطحة عابرة واحدة: *"Weekly Budget Review: مراجعة فواتير السفر للربع الرابع"*.
+3. **`09:14` و`09:18`** — رسالتان متتاليتان حول *"Research Paper Draft: هيكلة قسم المنهجية وجداول التجارب"*.
+4. **`09:20`** — عبارة غامضة قصيرة: *"check that"* (راجع تلك النقطة).
+5. **`09:25`–`09:32`** — تنهي إصلاح العطل `hotfix` وتكمل `s-bench` ثم تطلب حزمة سياق بحد **`260` وحدة نصية (`tokens`)**.
+
+**ماذا يحدث:**
+
+1. **<Term id="discourse-focus-stack" lang="ar">مكدّس التركيز الحواري (`Focus Stack`)</Term>:** دفع `hotfix` للأعلى يجمّد `rel-v2` بأمان تحته دون مسحه.
+2. **<Term id="sticky-crp" lang="ar">التوجيه اللزج (`Sticky-CRP`)</Term> و<Term id="candidate-promotion-gate" lang="ar">بوابة الترقية</Term> و<Term id="three-way-routing-gate" lang="ar">البوابة الثلاثية</Term>:** جملة الميزانية العابرة تقف كإطار مرشّح (`reinforcements = 1`) ولا تدخل المكدّس أبدًا؛ موضوع الورقة البحثية يترقّى فقط عند الجملة الثانية (`reinforcements = 2`)؛ وعبارة `"check that"` تتوقف بقرار `Abstain` (امتناع آمن).
+3. **الاستئناف التلقائي و<Term id="dual-task-dag" lang="ar">المخطط المزدوج (`Dual DAG`)</Term>:** إنهاء `hotfix` يعيد السياق تلقائيًا، وإتمام `s-bench` يفتح `s-docs` داخل قائمة الخطوات الجاهزة `ready_steps()`، ويرتفع <Term id="weighted-progress-rollup" lang="ar">التقدّم الموزون</Term> لمشروع `Release v2` إلى **`42.9%`**.
+4. **<Term id="act-r-activation" lang="ar">تنشيط `ACT-R`</Term> و<Term id="mckp-tier-packing" lang="ar">حزمة `MCKP` رباعية المستويات</Term>:** يجمع `pack_context(260)` أربعة إطارات حيّة داخل **`191 / 260` وحدة نصية** مع حماية المهام النشطة والمثبّتة.
+
+**المخرج الدقيق:**
+
+- **`0%`** تلوث لمكدّس التركيز من الملاحظات الجانبية العابرة.
+- **`0`** توجيه خطأ صامت في الجمل المبهمة.
+- **`4 / 4`** خيوط عمل محفوظة داخل **`191` وحدة** (`<= 260`).
+
+</div>
+
+---
+
+## ١. أصل المشكلة: تشتّت الانتباه وفقدان الذاكرة عند الضغط
+
+تعاني الوكلاء طويلة النفس من مشكلتَين متقابلتَين عند تشعّب الحديث:
+
+- **تشتّت السياق وفوضى الملاحظات:** التوجيه بالبحث النصي وحده يقفز بين المهام مع كل كلمة مشتركة عابرة، بينما فتح مهمة جديدة فور أي شطحة يغرق مساحة العمل.
+- **فقدان ذاكرة الخيوط (`Thread Amnesia`):** القصّ الزمني البسيط يحتفظ بآخر السجلات الطويلة ويحذف تمامًا المهمة الكبيرة المعلّقة، تاركًا بقايا مشوّشة تسبّب <Term id="context-rot" lang="ar">تعفّن السياق (`Context Rot`)</Term>.
+
+<figure class="focus-figure">
+<svg class="focus-svg" viewBox="0 0 720 260" role="img" aria-label="مقارنة بين السياق المسطّح ومكدس التركيز المنظّم في bunyan-focus">
+  <rect x="8" y="10" width="334" height="240" rx="10" fill="var(--bg)" stroke="var(--border)" stroke-width="1.5" />
+  <text x="175" y="36" text-anchor="middle" fill="var(--text)" font-size="13.5" font-weight="700">محادثة مسطّحة + قصّ تقليدي</text>
+  <rect x="24" y="52" width="302" height="32" rx="6" fill="var(--bg-soft)" stroke="var(--border)" stroke-dasharray="4 3" />
+  <text x="175" y="72" text-anchor="middle" fill="var(--muted)" font-size="11.5">Release v2 + API Gateway (سقطت خارج النافذة!)</text>
+  <rect x="24" y="94" width="302" height="32" rx="6" fill="var(--bg-soft)" stroke="var(--border)" />
+  <text x="175" y="114" text-anchor="middle" fill="var(--text)" font-size="11.5">شطحة الميزانية تسرق العنوان النشط</text>
+  <rect x="24" y="136" width="302" height="32" rx="6" fill="var(--bg-soft)" stroke="var(--border)" />
+  <text x="175" y="156" text-anchor="middle" fill="var(--text)" font-size="11.5">عبارة غامضة تُلحق بالمهمة الخطأ بصمت</text>
+  <rect x="24" y="178" width="302" height="54" rx="6" fill="var(--bg-soft)" stroke="var(--border)" />
+  <text x="175" y="200" text-anchor="middle" fill="var(--text)" font-size="11.5" font-weight="600">سجلات العطل تلتهم كامل الميزانية</text>
+  <text x="175" y="218" text-anchor="middle" fill="var(--muted)" font-size="11">النتيجة: نسيان الخيوط المعلّقة وضياع الحواجز</text>
+
+  <rect x="378" y="10" width="334" height="240" rx="10" fill="var(--bg)" stroke="var(--accent)" stroke-width="1.8" />
+  <text x="545" y="36" text-anchor="middle" fill="var(--accent)" font-size="13.5" font-weight="700">ذاكرة bunyan-focus المنظّمة</text>
+  <rect x="394" y="52" width="302" height="44" rx="6" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.3" />
+  <text x="545" y="71" text-anchor="middle" fill="var(--text)" font-size="12" font-weight="600">مكدّس التركيز: Hotfix (نشط) فوق Release v2 (معلّق)</text>
+  <text x="545" y="88" text-anchor="middle" fill="var(--muted)" font-size="11">إغلاق الطارئ يعيد المهمة السابقة تلقائيًا</text>
+  <rect x="394" y="106" width="302" height="36" rx="6" fill="var(--bg-soft)" stroke="var(--border)" />
+  <text x="545" y="128" text-anchor="middle" fill="var(--text)" font-size="11.5">شطحة الميزانية تبقى مرشّحًا مؤقتًا (جولة واحدة لا تكفي)</text>
+  <rect x="394" y="152" width="302" height="36" rx="6" fill="var(--bg-soft)" stroke="var(--border)" />
+  <text x="545" y="174" text-anchor="middle" fill="var(--text)" font-size="11.5">البوابة الثلاثية تمتنع (Abstain) أمام العبارات الغامضة</text>
+  <rect x="394" y="198" width="302" height="36" rx="6" fill="var(--accent-soft)" stroke="var(--accent)" />
+  <text x="545" y="220" text-anchor="middle" fill="var(--text)" font-size="11.5" font-weight="600">MCKP يحفظ كل المهام الحيّة داخل 260 وحدة</text>
+</svg>
+<figcaption>شكل ١: القصّ الزمني المسطّح ينسى المهام المعلّقة ويتخبّط مع الشطحات، بينما يفصل bunyan-focus بين المكدّس والمرشّحات والتعبئة الذكية.</figcaption>
+</figure>
+
+---
+
+## ٢. مكدّس التركيز وبوابة Sticky-CRP الثلاثية
+
+يعامل المحرك الانتباه كمكدّس منظم (**غروس وسيدنر 1986**) بأربع عمليات واضحة (`push`, `pop`, `suspend`, `resume`)، ويمرّر كل رسالة عبر موجّه <Term id="sticky-crp" lang="ar">Sticky-CRP</Term> (توجيه احتمالي مزوّد بعامل ثبات `kappa = 2.5`) إلى <Term id="three-way-routing-gate" lang="ar">بوابة ثلاثية القرارات</Term>:
+
+1. **قائمة مختصرة عادلة (`Shortlist`):** تتنافس المهمة النشطة مع أقرب `5` مهام فقط، كي لا يذوب احتمال الموضوع الجديد $P(\text{new})$ كلّما كبرت مساحة العمل.
+2. **ثلاثة مسارات نظيفة:**
+   - **`Attach` (إلحاق):** عند الثقة (`>= 0.58`) وبفارق كافٍ (`>= 0.15`) وبدون تعادل دلالي بين مهمّتَين.
+   - **`CreateCandidate` (إنشاء مرشّح):** يفتح <Term id="candidate-promotion-gate" lang="ar">إطارًا مرشّحًا مؤقتًا</Term> ولا يرقّيه للمكدّس إلّا عند تكرّره مرتين (`reinforcements >= 2`).
+   - **`Abstain` (امتناع آمن):** يظهر في المنطقة الرمادية أو التعادل المتساوي بدل التخمين الخطأ.
+3. **ثلاث طرق للتقييم بدون شبكة (`ports.rs`):** مقيّم الكلمات المحلي `BM25` (`LexicalTurnScorer`)، أو متجهات المعنى الدلالية (`EmbeddingTurnScorer`)، أو احتمالات مصنّف خارجي منضبط النوع (`ClassifierTurnScorer`).
+
+<figure class="focus-figure">
+<svg class="focus-svg" viewBox="0 0 720 270" role="img" aria-label="مكدس التركيز الحواري وبوابة التوجيه الثلاثية Sticky-CRP">
+  <rect x="498" y="16" width="210" height="236" rx="10" fill="var(--bg)" stroke="var(--border)" stroke-width="1.5" />
+  <text x="603" y="40" text-anchor="middle" fill="var(--text)" font-size="13" font-weight="700">مكدّس التركيز (LIFO)</text>
+  <rect x="514" y="58" width="178" height="48" rx="6" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.6" />
+  <text x="603" y="79" text-anchor="middle" fill="var(--accent)" font-size="12" font-weight="700">القمة: Hotfix (نشط)</text>
+  <text x="603" y="96" text-anchor="middle" fill="var(--muted)" font-size="10.5">ثبات kappa = +2.5</text>
+  <rect x="514" y="122" width="178" height="48" rx="6" fill="var(--bg-soft)" stroke="var(--border)" />
+  <text x="603" y="143" text-anchor="middle" fill="var(--text)" font-size="12" font-weight="600">Release v2 (معلّق)</text>
+  <text x="603" y="160" text-anchor="middle" fill="var(--muted)" font-size="10.5">مكافأة عودة +0.5</text>
+  <rect x="514" y="186" width="178" height="48" rx="6" fill="var(--bg-soft)" stroke="var(--border)" stroke-dasharray="4 3" />
+  <text x="603" y="207" text-anchor="middle" fill="var(--muted)" font-size="11.5">pop_focus(Completed)</text>
+  <text x="603" y="224" text-anchor="middle" fill="var(--muted)" font-size="10.5">يستأنف Release v2 آليًا</text>
+
+  <rect x="318" y="88" width="154" height="84" rx="10" fill="var(--bg)" stroke="var(--accent)" stroke-width="1.6" />
+  <text x="395" y="114" text-anchor="middle" fill="var(--text)" font-size="12.5" font-weight="700">الرسالة الواردة</text>
+  <text x="395" y="133" text-anchor="middle" fill="var(--muted)" font-size="10.5">BM25 / Embeddings / Classifier</text>
+  <text x="395" y="151" text-anchor="middle" fill="var(--accent)" font-size="11.5" font-weight="600">بوابة Sticky-CRP الثلاثية</text>
+
+  <line x1="472" y1="130" x2="496" y2="130" stroke="var(--muted)" stroke-width="1.6" />
+  <line x1="318" y1="108" x2="268" y2="54" stroke="var(--accent)" stroke-width="1.6" />
+  <line x1="318" y1="130" x2="268" y2="130" stroke="var(--accent)" stroke-width="1.6" />
+  <line x1="318" y1="152" x2="268" y2="206" stroke="var(--muted)" stroke-width="1.6" />
+
+  <rect x="14" y="22" width="252" height="58" rx="8" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.4" />
+  <text x="140" y="45" text-anchor="middle" fill="var(--accent)" font-size="12" font-weight="700">١. إلحاق فوري (Attach)</text>
+  <text x="140" y="64" text-anchor="middle" fill="var(--text)" font-size="11">ثقة &gt;= 0.58 وفارق &gt;= 0.15 دون تعادل</text>
+
+  <rect x="14" y="98" width="252" height="64" rx="8" fill="var(--bg)" stroke="var(--accent)" stroke-width="1.4" />
+  <text x="140" y="121" text-anchor="middle" fill="var(--text)" font-size="12" font-weight="700">٢. إطار مرشّح (Candidate)</text>
+  <text x="140" y="139" text-anchor="middle" fill="var(--muted)" font-size="11">جولة واحدة تبقى بالانتظار بلا ضوضاء</text>
+  <text x="140" y="154" text-anchor="middle" fill="var(--accent)" font-size="10.5" font-weight="600">التكرار الثاني يرقّيها إلى FocusFrame</text>
+
+  <rect x="14" y="180" width="252" height="62" rx="8" fill="var(--bg-soft)" stroke="var(--border)" stroke-width="1.4" />
+  <text x="140" y="203" text-anchor="middle" fill="var(--text)" font-size="12" font-weight="700">٣. امتناع آمن (Abstain)</text>
+  <text x="140" y="222" text-anchor="middle" fill="var(--muted)" font-size="11">عند تساوي التشابه أو غموض مثل "check that"</text>
+</svg>
+<figcaption>شكل ٢: بوابة التوجيه الثلاثية تحمي المكدّس من الشطحات وتؤجّل ترقية أي موضوع جديد حتى تتكرّر إشاراته.</figcaption>
+</figure>
+
+<details>
+<summary>المعادلات الاحتمالية لـ Sticky-CRP ومثال رقمي</summary>
+
+لكل إطار مرشّح $i$ له عدد جولات $n_i$، وكتلة فعّالة $m_i = 1 + \ln(1 + n_i)$، وثبات $\kappa = 2.5$ لقمة المكدّس ومكافأة عودة $\gamma_{\text{stack}} = 0.5$:
+
+$$
+\pi_i = m_i + \kappa\,\mathbb{I}[i = f_{\text{curr}}] + \gamma_{\text{stack}}\,\mathbb{I}[i \in \text{stack}\setminus\{f_{\text{curr}}\}], \qquad P(f_i \mid x) \propto \pi_i \exp(\lambda s_i)
+$$
+
+$$
+\pi_{\text{new}} = \alpha \cdot c_{\text{cue}}, \qquad P(\text{new} \mid x) \propto \pi_{\text{new}} \exp(\lambda s_0), \qquad (\alpha = 1.5,\; \lambda = 8.0,\; s_0 = 0.36)
+$$
+
+في اختبار التداخل `b01` عند وصول جملة مختلطة `"Verify gateway metrics on pool timeout trace"`: يتقارب التطابق الخام (`hotfix = 0.4617` مقابل `rel = 0.4593`)، ولكن ثبات $\kappa = 2.5$ يثبّت التوجيه داخل `hotfix` باحتمال **`0.718 >= 0.58`** فيمنع القفز الخاطئ.
+
+</details>
+
+---
+
+## ٣. محرّك الذاكرة المعرفي ACT-R (التناقص والانتشار)
+
+لتحديد أيّ المهمّات ما تزال حاضرة في الذهن عند ضغط السياق، يستخدم المحرك نموذج <Term id="act-r-activation" lang="ar">`ACT-R` (أندرسون وليبيير 1998)</Term>:
+
+- **التنشيط القاعدي (`Base-Level B_i`):** كل مراجعة أو تعديل يضيف أثرًا يتناقص بقانون قوى سلس $t^{-d}$ ($d = 0.5$)؛ فيحتفظ بالإطارات المتكرّرة حيّةً ساعاتٍ طويلة.
+- **التنشيط المنتشر (`Spreading Activation`):** ينتقل الرصيد من مهام المكدّس النشط عبر روابط الأبوّة (`Dominance`) والاعتمادية (`Precedence`)، لكنّ **أثر المروحة (`Fan Effect`)** يخفض نصيب الروابط الكثيرة لو تشعّب الأب إلى فروع عديدة.
+
+<figure class="focus-figure">
+<svg class="focus-svg" viewBox="0 0 720 235" role="img" aria-label="منحنى التناقص الزمني في ACT-R وانتشار التنشيط مع أثر المروحة">
+  <rect x="12" y="14" width="336" height="206" rx="10" fill="var(--bg)" stroke="var(--border)" stroke-width="1.4" />
+  <text x="180" y="38" text-anchor="middle" fill="var(--text)" font-size="13" font-weight="700">منحنى التناقص القاعدي (d = 0.5)</text>
+  <line x1="56" y1="176" x2="322" y2="176" stroke="var(--muted)" stroke-width="1.3" />
+  <line x1="56" y1="54" x2="56" y2="176" stroke="var(--muted)" stroke-width="1.3" />
+  <path d="M 62 66 Q 110 132 180 150 T 318 166" fill="none" stroke="var(--accent)" stroke-width="2.4" />
+  <path d="M 62 96 Q 110 148 180 160 T 318 171" fill="none" stroke="var(--muted)" stroke-width="1.8" stroke-dasharray="5 3" />
+  <circle cx="145" cy="138" r="4" fill="var(--accent)" />
+  <text x="200" y="88" fill="var(--accent)" font-size="11" font-weight="600">مهمة متكرّرة (لمستان فأكثر)</text>
+  <text x="200" y="106" fill="var(--muted)" font-size="11">لمسة واحدة (-2.30 عند 100 ث)</text>
+  <text x="190" y="198" text-anchor="middle" fill="var(--muted)" font-size="11">الزمن المنقضي منذ آخر لمس</text>
+
+  <rect x="372" y="14" width="336" height="206" rx="10" fill="var(--bg)" stroke="var(--border)" stroke-width="1.4" />
+  <text x="540" y="38" text-anchor="middle" fill="var(--text)" font-size="13" font-weight="700">الانتشار + تخفيف أثر المروحة</text>
+  <rect x="466" y="54" width="148" height="36" rx="8" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.6" />
+  <text x="540" y="76" text-anchor="middle" fill="var(--accent)" font-size="12" font-weight="700">مصدر المكدّس (W_j)</text>
+
+  <line x1="505" y1="90" x2="444" y2="144" stroke="var(--accent)" stroke-width="2" />
+  <line x1="540" y1="90" x2="540" y2="144" stroke="var(--accent)" stroke-width="1.6" />
+  <line x1="575" y1="90" x2="636" y2="144" stroke="var(--muted)" stroke-width="1.4" stroke-dasharray="4 3" />
+
+  <rect x="388" y="146" width="108" height="36" rx="6" fill="var(--bg-soft)" stroke="var(--accent)" />
+  <text x="442" y="168" text-anchor="middle" fill="var(--text)" font-size="11">الابن ١ (+S_ji)</text>
+  <rect x="502" y="146" width="76" height="36" rx="6" fill="var(--bg-soft)" stroke="var(--border)" />
+  <text x="540" y="168" text-anchor="middle" fill="var(--text)" font-size="11">الابن ٢</text>
+  <rect x="586" y="146" width="108" height="36" rx="6" fill="var(--bg-soft)" stroke="var(--border)" />
+  <text x="640" y="168" text-anchor="middle" fill="var(--text)" font-size="11">اعتمادية</text>
+  <text x="540" y="202" text-anchor="middle" fill="var(--muted)" font-size="11">تفرّع ١ -&gt; 1.60 | تفرّع ٣ -&gt; 1.60 - ln(3) = 0.501</text>
+</svg>
+<figcaption>شكل ٣: التناقص الأسي يكافئ المهام المتكرّرة، بينما يحدّ أثر المروحة من غرق الأشقاء عند تشعّب شجرة المهام.</figcaption>
+</figure>
+
+<details>
+<summary>معادلات ACT-R والأرقام المتحقّقة في الاختبارات</summary>
+
+$$
+B_i(t) = \ln\!\left(\sum_{k=1}^{n_i} \max(t - t_{i,k},\, t_{\min})^{-d}\right), \qquad
+S_{ji} = \max\bigl(0,\, S_{\max} - \ln(\max(\text{fan}_j, 1))\bigr) \cdot w_{\text{kind}} \cdot w_{\text{edge}}
+$$
+
+$$
+A_i(t) = B_i(t) + \sum_{j \in \text{stack}} W_j S_{ji}
+$$
+
+- لمسة واحدة قبل `100` ثانية ($d = 0.5$): $B_i = \ln(0.1) = \mathbf{-2.3026}$.
+- لمستان قبل `100` و`3600` ثانية: $B_i = \ln(0.1 + 1/60) = \mathbf{-2.1484}$.
+- معامل الانتشار (`S_max = 1.6`): عند ارتباط واحد = **`1.600`**، وعند 3 ارتباطات = $1.6 - \ln(3) = \mathbf{0.5014}$.
+
+</details>
+
+---
+
+## ٤. مخطط المهام المزدوج (DAG) والجمع التراكمي للتقدّم
+
+يدير المحرك <Term id="dual-task-dag" lang="ar">مخطّطَين موجَّهَين بلا حلقات (`Dual DAG`)</Term> منفصلَين:
+
+- **مخطّط الهيمنة (`Dominance: أب -> ابن`):** يقسم المبادرات الكبرى إلى مهام فرعية ويحسب <Term id="weighted-progress-rollup" lang="ar">نسبة الإنجاز الموزونة</Term> من الأسفل للأعلى (باستثناء الخطوات المتجاوَزة `Skipped`).
+- **مخطّط الأسبقية (`Precedence: مانع -> ممنوع`):** يمنع الخطوات اللاحقة — أو أبناء إطار محجوز — من الظهور في `ready_steps()` حتى يكتمل الشرط المسبق، ويرفض أي حلقة مفرغة برسالة `CycleDetected`.
+
+<figure class="focus-figure">
+<svg class="focus-svg" viewBox="0 0 720 245" role="img" aria-label="المخطط المزدوج للهيمنة والأسبقية وحساب نسبة التقدّم">
+  <rect x="235" y="14" width="250" height="52" rx="8" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.6" />
+  <text x="360" y="35" text-anchor="middle" fill="var(--accent)" font-size="12.5" font-weight="700">Release v2 (الإنجاز: 42.9%)</text>
+  <rect x="260" y="45" width="200" height="10" rx="5" fill="var(--bg)" stroke="var(--border)" />
+  <rect x="260" y="45" width="86" height="10" rx="5" fill="var(--accent)" />
+
+  <line x1="305" y1="66" x2="180" y2="102" stroke="var(--text)" stroke-width="1.8" />
+  <line x1="415" y1="66" x2="540" y2="102" stroke="var(--text)" stroke-width="1.8" />
+  <text x="208" y="82" fill="var(--muted)" font-size="10.5">هيمنة (Dominance)</text>
+  <text x="454" y="82" fill="var(--muted)" font-size="10.5">هيمنة (Dominance)</text>
+
+  <rect x="42" y="104" width="246" height="44" rx="8" fill="var(--bg-soft)" stroke="var(--accent)" stroke-width="1.4" />
+  <text x="165" y="124" text-anchor="middle" fill="var(--text)" font-size="12" font-weight="600">API Gateway (أولوية 1.5 · 100%)</text>
+  <text x="165" y="140" text-anchor="middle" fill="var(--accent)" font-size="10.5">[منجز] اختبار الحمل (وزن 2.0)</text>
+
+  <rect x="432" y="104" width="246" height="44" rx="8" fill="var(--bg-soft)" stroke="var(--border)" stroke-width="1.4" />
+  <text x="555" y="124" text-anchor="middle" fill="var(--text)" font-size="12" font-weight="600">Docs Refresh (أولوية 1.0 · 0%)</text>
+  <text x="555" y="140" text-anchor="middle" fill="var(--muted)" font-size="10.5">[جاهز الآن!] نشر سجل التغييرات</text>
+
+  <line x1="288" y1="126" x2="430" y2="126" stroke="var(--accent)" stroke-width="1.8" stroke-dasharray="6 4" />
+  <polygon points="424,121 432,126 424,131" fill="var(--accent)" />
+  <text x="360" y="119" text-anchor="middle" fill="var(--accent)" font-size="10.5" font-weight="600">حاجز أسبقية (Precedence)</text>
+
+  <rect x="110" y="174" width="500" height="54" rx="8" fill="var(--bg)" stroke="var(--border)" />
+  <text x="360" y="196" text-anchor="middle" fill="var(--text)" font-size="11.5" font-weight="600">حماية الحلقات: محاولة ربط Docs -&gt; Release تُرفض فورًا بخطأ CycleDetected</text>
+  <text x="360" y="215" text-anchor="middle" fill="var(--muted)" font-size="11">حجز الإطار الأب يمتد تلقائيًا لحجز خطوات المهام الفرعية التابعة له</text>
+</svg>
+<figcaption>شكل ٤: روابط الهيمنة المتصلة تحسب التقدّم صعودًا، بينما تضبط روابط الأسبقية المتقطّعة قائمة الخطوات الجاهزة للتنفيذ.</figcaption>
+</figure>
+
+<details>
+<summary>معادلة التقدّم التراكمي الموزون وحساب المثال</summary>
+
+$$
+\text{progress}(f) = \frac{\sum_{s \in \text{Done}(f)} w_s + \sum_{c \in \text{Children}(f)} (e_{fc} \cdot p_c)\,\text{progress}(c)}{\sum_{s \notin \text{Skipped}(f)} w_s + \sum_{c \in \text{Children}(f)} (e_{fc} \cdot p_c)}
+$$
+
+في `walkthrough.rs` بعد إنهاء اختبار الحمل في `API Gateway`:
+
+$$
+\text{progress}(\text{rel-v2}) = \frac{0 + 1.5(1.0) + 1.0(0.0)}{1.0 + 1.5 + 1.0} = \frac{1.5}{3.5} = \mathbf{42.9\%}
+$$
+
+</details>
+
+---
+
+## ٥. تعبئة السياق رباعية المستويات بمسألة الحقيبة MCKP
+
+بدل الاختيار الثنائي (أخذ كل شيء أو حذفه)، يصوغ المحرك بناء الموجه كـ <Term id="mckp-tier-packing" lang="ar">مسألة الحقيبة متعددة الخيارات (`MCKP`)</Term> (مقارنةً بـ <Term id="knapsack-selection" lang="ar">مسألة الحقيبة الثنائية</Term>):
+
+- يقدّم كل إطار حيّ 4 مستويات متدرجة: **`Tier0Micro`** (سطر واحد: الاسم + الحالة + النسبة)، **`Tier1Summary`** (ملخص + الخطوة الجاهزة)، **`Tier2Plan`** (الخطة + القيود)، و**`Tier3Deep`** (آخر الجولات الحرفية).
+- يحجز المحرك أولًا الحد الأدنى المضمون للإطار النشط والمثبّت والمعلّق داخل المكدّس، ثم توزع البرمجة الديناميكية المتبقّي من `budget_tokens` لتعظيم منفعة `ACT-R` مع التزام صارم بـ `used_tokens <= budget_tokens`.
+
+<figure class="focus-figure">
+<svg class="focus-svg" viewBox="0 0 720 235" role="img" aria-label="توزيع ميزانية 260 وحدة نصية عبر 4 مستويات باستخدام MCKP">
+  <text x="360" y="26" text-anchor="middle" fill="var(--text)" font-size="13" font-weight="700">توزيع الميزانية تحت حد 260 وحدة (المستهلك: 191 / 260)</text>
+
+  <rect x="20" y="46" width="680" height="44" rx="8" fill="var(--bg-soft)" stroke="var(--border)" />
+  <rect x="24" y="50" width="215" height="36" rx="6" fill="var(--accent)" />
+  <text x="131" y="72" text-anchor="middle" fill="var(--bg)" font-size="11.5" font-weight="700">Research (نشط) Tier3: 66</text>
+
+  <rect x="244" y="50" width="180" height="36" rx="6" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.5" />
+  <text x="334" y="72" text-anchor="middle" fill="var(--accent)" font-size="11.5" font-weight="700">Release v2 (مثبّت) Tier3: 55</text>
+
+  <rect x="429" y="50" width="112" height="36" rx="6" fill="var(--bg)" stroke="var(--accent)" />
+  <text x="485" y="72" text-anchor="middle" fill="var(--text)" font-size="11">API GW: 34</text>
+
+  <rect x="546" y="50" width="118" height="36" rx="6" fill="var(--bg)" stroke="var(--border)" />
+  <text x="605" y="72" text-anchor="middle" fill="var(--text)" font-size="11">Docs: 36</text>
+
+  <rect x="20" y="114" width="155" height="96" rx="8" fill="var(--bg-soft)" stroke="var(--border)" />
+  <text x="97" y="138" text-anchor="middle" fill="var(--text)" font-size="12" font-weight="700">Tier 0 · مصغّر</text>
+  <text x="97" y="158" text-anchor="middle" fill="var(--muted)" font-size="10.5">المعرّف والحالة</text>
+  <text x="97" y="175" text-anchor="middle" fill="var(--muted)" font-size="10.5">النسبة والخطوات الجاهزة</text>
+  <text x="97" y="196" text-anchor="middle" fill="var(--accent)" font-size="10.5" font-weight="600">منفعة 0.35 (ضمان المكدّس)</text>
+
+  <rect x="195" y="114" width="155" height="96" rx="8" fill="var(--bg-soft)" stroke="var(--accent)" />
+  <text x="272" y="138" text-anchor="middle" fill="var(--accent)" font-size="12" font-weight="700">Tier 1 · ملخّص</text>
+  <text x="272" y="158" text-anchor="middle" fill="var(--text)" font-size="10.5">ملخّص الهدف +</text>
+  <text x="272" y="175" text-anchor="middle" fill="var(--text)" font-size="10.5">أقرب خطوة أو حاجز</text>
+  <text x="272" y="196" text-anchor="middle" fill="var(--accent)" font-size="10.5" font-weight="600">منفعة 0.70 (ضمان النشط)</text>
+
+  <rect x="370" y="114" width="155" height="96" rx="8" fill="var(--bg-soft)" stroke="var(--border)" />
+  <text x="447" y="138" text-anchor="middle" fill="var(--text)" font-size="12" font-weight="700">Tier 2 · خطة</text>
+  <text x="447" y="158" text-anchor="middle" fill="var(--muted)" font-size="10.5">قائمة الخطوات +</text>
+  <text x="447" y="175" text-anchor="middle" fill="var(--muted)" font-size="10.5">القيود والشروط</text>
+  <text x="447" y="196" text-anchor="middle" fill="var(--accent)" font-size="10.5" font-weight="600">منفعة 0.90</text>
+
+  <rect x="545" y="114" width="155" height="96" rx="8" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.5" />
+  <text x="622" y="138" text-anchor="middle" fill="var(--accent)" font-size="12" font-weight="700">Tier 3 · عميق</text>
+  <text x="622" y="158" text-anchor="middle" fill="var(--text)" font-size="10.5">الخطة الكاملة +</text>
+  <text x="622" y="175" text-anchor="middle" fill="var(--text)" font-size="10.5">آخر 3 جولات حرفية</text>
+  <text x="622" y="196" text-anchor="middle" fill="var(--accent)" font-size="10.5" font-weight="600">منفعة 1.00</text>
+</svg>
+<figcaption>شكل ٥: خوارزمية MCKP تختار مستوىً واحدًا لكل إطار داخل حدود الميزانية بعد تأمين الحدّ الأدنى للمهمة النشطة والمثبّتة.</figcaption>
+</figure>
+
+<details>
+<summary>الصياغة الرياضية لـ MCKP ونتائج الاختبارات العدائية (benchmark.rs)</summary>
+
+$$
+\max_{\{k_i\}} \sum_{i=1}^{N} u_{i, k_i}
+\quad\text{s.t.}\quad
+\sum_{i=1}^{N} c_{i, k_i} \le B, \qquad
+k_i \ge k_i^{\text{floor}} \;\; (\forall i)
+$$
+
+| الاختبار (`tests/benchmark.rs`) | السيناريو المختبَر | النتيجة المحقّقة |
+| --- | --- | --- |
+| `b01` التداخل الصاخب | تبديل متكرّر بين `Hotfix` و`Release v2` مع كلمات متشابهة | **`7 / 7` (`100%`)**، **`2`** تبديل مكدّس فقط |
+| `b02` فيضان الشطحات الجانبية | `5` شطحات فردية + مهمتان متكررتان | **`0%`** تلوّث للمكدّس، **`100%`** ترقية للمهمتين المتكررتين |
+| `b03` حماية الغموض | تساوٍ دلالي بين إطارين + عبارة `"check that"` | **`100%` امتناع (`Abstain`)** دون أي توجيه خاطئ |
+| `b04` المخطط المزدوج والحلقات | شجرة من 3 مستويات + موانع + حلقات دائرية | تقدّم دقيق `0.125` ورفض الحلقات مع كشف المسار |
+| `b05` استعادة الضغط الضيّق | ميزانيات `160` إلى `480` وحدة مقابل القصّ المسطّح | **`100%`** بقاء للمكدّس ومنفعة أعلى من القصّ المسطّح |
+
+</details>
+
+---
+
+## ٦. الميزات الاختيارية وأدوات MCP وحدود الصدق
+
+توفر الحزمة في البناء الافتراضي (`default = []`) نواة بدون أي ملفات أو شبكة (`serde` و`thiserror` فقط)، بينما تضيف `sqlite` حفظ اللقطات عبر `SqliteFocusStore` (`WAL` وعزل متعدد المستأجرين عبر `scope`)، وتضيف `mcp` خادم `bunyan-focus-mcp` عبر `stdio` بست أدوات (`focus_create_frame`, `focus_route_turn`, `focus_transition`, `focus_update_dag`, `focus_pack_context`, `focus_inspect`).
+
+<details>
+<summary>مقتطف Rust وخريطة ملفات الحزمة</summary>
+
+```rust
+use bunyan_focus::{FocusEngine, FocusFrame, ScopeId, Timestamp, TurnRecord};
+
+let scope = ScopeId::new("workspace");
+let t0 = Timestamp::from_ymd_hms(2026, 12, 6, 9, 0, 0);
+let mut engine = FocusEngine::new(scope.clone());
+
+engine.create_frame(
+    FocusFrame::new("rel-v2", scope.clone(), "Release v2", t0).with_pinned(true),
+    true,
+)?;
+let _ = engine.route_turn(TurnRecord::new(
+    "t-1",
+    scope,
+    "Release v2 smoke suite green",
+    t0.plus_mins(2),
+))?;
+let packed = engine.pack_context(220, t0.plus_mins(3))?;
+assert!(packed.used_tokens <= 220);
+# Ok::<(), bunyan_focus::FocusError>(())
+```
+
+1. `src/frame.rs`: المعرّفات والأطر والخطوات والحواف والجولات والمرشّحات واللقطات.
+2. `src/ports.rs`: مقيّم `BM25`، ومتجهات التشابه `Embedding`، والمصنّف المنضبط `Classifier`.
+3. `src/activation.rs`: محرّك التناقص والانتشار المعرفي `ACT-R`.
+4. `src/router.rs`: مكدّس `Grosz & Sidner` والتوجيه اللزج `Sticky-CRP` وبوابة القرار الثلاثية.
+5. `src/dag.rs`: مخطّطا الهيمنة والأسبقية وكشف الحلقات والجمع التراكمي الموزون.
+6. `src/packer.rs`: محزّم السياق رباعي المستويات `MCKP`.
+7. `src/engine.rs`: آلة الحالة الجامعة `FocusEngine` ومنفذ التخزين `FocusStore`.
+
+</details>
+
+**حدود الصدق (متى ننتبه):**
+- المقيّم المحلي الافتراضي (`LexicalTurnScorer`) يعتمد على تطابق الكلمات؛ لفهم المرادفات البحتة دون كلمات مشتركة يلزم تمرير متجهات `EmbeddingTurnScorer` أو مخرجات مصنّف `ClassifierTurnScorer`.
+- التحوّل الموضوعي المذكور مرّة واحدة فقط يبقى في غرفة الانتظار `CandidateFrame` حتى تتكرر إشارته مرتين (`promotion_threshold = 2`) أو يُرقّى يدويًا عبر `promote_candidate`.
+- تقدير عدد الوحدات النصية (`ceil(words * 4 / 3)`) يضمن العمل بلا أي محرّك ترميز خارجي، لذا يُنصح بترك هامش أمان يقارب `10%` في `budget_tokens`.

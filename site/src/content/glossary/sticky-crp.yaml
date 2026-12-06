@@ -1,0 +1,28 @@
+en:
+  title: "Sticky-CRP Turn Routing"
+  short_intuition: "A Bayesian Chinese Restaurant Process prior with stickiness `kappa` on the active focus frame so one passing side-word never causes topic thrashing."
+  real_life_example: "While debugging `Hotfix Latency Bug`, a turn reading `'Verify gateway metrics on pool timeout trace'` touches two words from `Release v2`, yet `kappa = 2.5` holds `Hotfix` (`P = 0.718`) instead of flipping."
+  full_explanation: |
+    Standard similarity or plain Chinese Restaurant Process (`CRP`) routers treat every incoming message purely by lexical overlap or cluster size—causing rapid back-and-forth thrashing whenever a sentence echoes a word from a paused task.
+
+    Modeled after the **Sticky HDP-HMM** (**Fox et al., 2011**) and online change-point detection (**Adams & MacKay, 2007**), **Sticky-CRP** adds self-transition stickiness `kappa` to the active top-of-stack frame and a smaller return bonus `stack_return_bonus` to suspended frames on the stack.
+
+    Evaluating only the top shortlist prevents new-topic probability `P(new)` from shrinking as historical frames accumulate, ensuring genuine switches still flip cleanly whenever content evidence outweighs `kappa`.
+
+ar:
+  title: "توجيه الجولات اللزج (Sticky-CRP Turn Routing)"
+  short_intuition: "نموذج احتمالي يضيف «قوة ثبات» (`stickiness kappa`) للإطار النشط حاليًا حتى لا يتشتّت المساعد مع كلّ كلمة عابرة تشبه مهمة أخرى."
+  real_life_example: "أثناء متابعة إصلاح البطء `Hotfix Latency Bug`، إذا جاءت جملة تذكر كلمتين من مشروع آخر مثل `'metrics'` و`'gateway'` مع `'pool timeout'`، تحفظ قيمة الثبات `kappa = 2.5` التوجيه داخل `Hotfix` باحتمال `0.718` بدل القفز الخطأ."
+  full_explanation: |
+    الموجّهات التي تعتمد على تشابه الكلمات وحده أو على عملية المطعم الصيني التقليدية (`CRP`: نموذج احتمالي لتجميع الجمل في موضوعات جديدة أو قائمة) تتخبّط بسرعة يمينًا ويسارًا كلّما وردت كلمة مشتركة عابرة.
+
+    مستلهمًا من نموذج سلسلة ماركوف اللزجة (`Sticky HDP-HMM`) وكشف نقاط التحوّل المباشر، يضيف **التوجيه اللزج (`Sticky-CRP`)** رصيد ثبات `kappa` للموضوع المفتوح حاليًا في قمة المكدّس، ومكافأة عودة أصغر للموضوعات المعلّقة تحته.
+
+    ولا يقيّم النظام سوى قائمة مختصرة (`shortlist`) من أقرب الإطارات، ما يحفظ للاحتمال الجديد `P(new)` قدرته على الظهور مهما طال عمر الجلسة، فيثبت الانتباه على المهمة الجارية ولا ينتقل إلّا بدليل حقيقي.
+
+related:
+  - discourse-focus-stack
+  - three-way-routing-gate
+  - candidate-promotion-gate
+modules:
+  - focus
