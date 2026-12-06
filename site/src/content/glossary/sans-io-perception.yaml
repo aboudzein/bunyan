@@ -1,0 +1,22 @@
+en:
+  title: "Sans-I/O Perception"
+  short_intuition: "Separating prompt/grammar preparation (`prepare`) and strict output verification (`verify_and_finalize`) from network HTTP calls or local GPU model hosting."
+  real_life_example: "Your runtime sends `LiftRequest.gbnf_grammar` to a local `llama-server` (or mocks it with `ReplayModel` in CI), then passes the JSON string + token logprobs back into `engine.verify_and_finalize(...)` with zero I/O inside `bunyan-perceive`."
+  full_explanation: |
+    Coupling core perception logic to an async runtime, HTTP client, or CUDA library makes deterministic testing painful and locks adopters into one inference server.
+
+    Following the Sans-I/O pattern, `PerceptionEngine::prepare()` is a pure function turning a `PerceptionEnvelope` into a `LiftRequest` (`system_prompt`, `user_prompt`, `json_schema`, `gbnf_grammar`, `deictic_bindings`, `extracted_anchors`), and `PerceptionEngine::verify_and_finalize()` is a pure state-machine transition verifying schema, UTF-8 spans, mutation gating, calibration, and 4-way fan-out.
+
+ar:
+  title: "الإدراك الخالي من الإدخال والإخراج (Sans-I/O Perception)"
+  short_intuition: "فصل تجهيز الطلب وقواعد `GBNF` (`prepare`) وفحص المخرجات (`verify_and_finalize`) تمامًا عن استدعاءات الشبكة أو خادم النماذج المحلي."
+  real_life_example: "تستدعي طبقة التشغيل لديك `llama-server` بالـ `LiftRequest` أو تعيد تشغيل بيانات مسجّلة عبر `ReplayModel` في الاختبارات، ثم تعيد النتيجة النصية واحتمالات الرموز إلى `verify_and_finalize()` داخل نواة `Rust` صافية."
+  full_explanation: |
+    ربط منطق الإدراك مباشرة بمكتبات الشبكة أو `CUDA` يجعل الاختبار الحتمي صعبًا ويقيد المستخدم بمحرك تشغيل واحد. في نمط `Sans-I/O`، تعمل `prepare()` و`verify_and_finalize()` كدوال نقية تمامًا: الأولى تبني المطالبة وقواعد `GBNF` والروابط، والثانية تفحص الصحة وتنفذ البوابات وتصدر الحزم الأربع، بينما يدير المضيف الاتصال بالنموذج بالطريقة التي يختارها.
+
+related:
+  - hexagonal-port
+  - constrained-gbnf-decoding
+  - dual-track-perception
+modules:
+  - perceive

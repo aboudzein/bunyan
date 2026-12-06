@@ -1,0 +1,354 @@
+---
+title: "bunyan-perceive: بوابة الإدراك اللغوي المقيَّدة، والتحقق الحرفي، ومعايرة رموز القرار"
+crateName: "bunyan-perceive"
+description: "شرح مبسّط لحزمة bunyan-perceive: بوابة إدراك خالية من الشبكة، وتصدير قواعد GBNF، وفحص الاقتباس ببايتات UTF-8، ومعايرة هوامش القرار، وبوابة منع التسميم ثنائية المسار."
+date: 2026-12-06
+status: "live"
+repoPath: "crates/bunyan-perceive"
+lang: "ar"
+---
+
+import Term from '../../components/Term.astro';
+
+`bunyan-perceive` هي الركن السابع في منظومة «بُنيان». فبينما تتولى [`bunyan-ground`](../ground/) تثبيت الأسماء والروابط وتقرّر [`bunyan-wake`](../wake/) *متى* يستيقظ المساعد، تقف `bunyan-perceive` مباشرة على بوابة الاستقبال اللغوي — لتحوّل الرسائل الفوضوية بالعربية الفصحى والعامية الشامية والإنجليزية والمختلطة إلى إشارات مضبوطة وموثّقة بالاقتباس، دون إيقاظ النماذج السحابية المكلفة على كل مجاملة عابرة، ودون السماح لنكتة ساخرة بتسميم الذاكرة.
+
+تعمل الحزمة [`crates/bunyan-perceive`](https://github.com/aboudzein/bunyan/tree/main/crates/bunyan-perceive) كنواة `Rust` نقية خالية من الملفات والشبكة (`default = []`)، خلف <Term id="hexagonal-port" lang="ar">منافذ سداسية (`Hexagonal Ports`)</Term> مع <Term id="cargo-feature-flag" lang="ar">خيارات تفعيل اختيارية</Term> لحفظ الحالة في `SQLite` وتشغيل خادم `MCP` بست أدوات عبر `stdio`.
+
+---
+
+## قبل النظرية: مثال من الواقع (المدخل ← ماذا يحدث ← المخرج)
+
+تخيّل مساعدًا يراقب أربع رسائل متتالية داخل نطاق عمل واحد `ScopeId("engineering-ops")`.
+
+<div class="example-box">
+
+**المدخل (أربع رسائل واقعية):**
+
+1. **تأكيد اقتراح مفتوح (`direct_message`):** سألت مايا سابقًا: *"Meet at 6?"* (`OpenProposal("p-meet")`). ردّ طارق: **`"sounds good"`**.
+2. **مجاملة عابرة بلا اقتراح (`open_proposals = []`):** بعد دقائق، كتب عمر في القناة العامة: **`"sounds good"`**.
+3. **فخّ سخرية ومزاح:** تأخرت البضاعة ثلاثة أسابيع، فمزحت نادية: **`"Oh sure, let's just buy a private jet for the cartons"`** (بينما سرّب نموذج محلي صغير حجمه `1.7B` ادعاءً خاطئًا داخل `claims[]` رغم أنّه ضبط `should_mutate_belief: false`!).
+4. **رسالة عامية فيها ضمير وتاريخ ورابط (`2026-12-06`):** كتب رامي: **`"أنا رح أتابع الشَّحنة OPS-42 بكرة عبر https://status.example.com/inc/42"`**.
+
+**ماذا يحدث:**
+
+1. **<Term id="deictic-envelope-binding" lang="ar">الربط الإشاري في المغلّف</Term> واستخراج المفاتيح الإضافي (`envelope.rs`):** قبل تشغيل أي نموذج، تُربط «أنا» بـ `"Rami"` و«بكرة» بتاريخ `"2026-12-07"`، ويُستخرج `OPS-42` والرابط إضافيًا دون حذف كلمة واحدة من كلام المتحدث.
+2. **<Term id="constrained-gbnf-decoding" lang="ar">التوليد المقيَّد بـ `GBNF`</Term> و<Term id="strict-mutation-gate" lang="ar">بوابة التعديل الصارمة</Term> (`schema.rs`, `gate.rs`):** الرسالة الأولى تطابق الاقتراح المفتوح وتُصدر ادعاءً موثّقًا واحدًا؛ والثانية تبقى `Backchannel` (ردًّا عابرًا) بلا تعديل على الذاكرة؛ والثالثة **تُحجَر** فيها حكاية الطائرة الخاصة مع حفظ نبرة السخرية في المسار B.
+3. **<Term id="verbatim-utf8-span-grounding" lang="ar">التحقق الحرفي بالبايت</Term> و<Term id="decision-token-logprob-margin" lang="ar">هوامش رموز القرار</Term> (`span.rs`, `calibration.rs`):** الرسالة الرابعة تُطبّع التشكيل العربي وتُعيده لحدود البايت الدقيقة (`[start..end]`) وتجتاز المعايرة بهدوء، بينما أي رسالة متردّدة أو مقتطف مخترع يُصعَّد فورًا إلى `Escalate`.
+
+**المخرج الدقيق:**
+
+- **`100%`** التزام صارم ببنية JSON تحت قيد `GBNF` مقابل **`11.7%`** فقط بدونه على نموذج `1.7B`.
+- **`0`** حقائق كاذبة أو مسمّمة من المجاملات العابرة أو النكات الساخرة.
+- **`100%`** حفظ لنبرة المشاعر والنص الأصلي في المسار B وتوزيع منضبط على الحزم الأربع (`Ground`, `Focus`, `Wake`, `Provenance`).
+
+</div>
+
+---
+
+## ١. لماذا تتفوّق البوابة الحسية المحلية على إيقاظ النموذج السحابي لكل رسالة؟
+
+في المحادثات الحقيقية، معظم الرسائل مجاملات قصيرة أو مزاح أو تحيات. إرسال كل رسالة إلى نموذج سحابي كبير يضيع المال والوقت، وفي المقابل ترك نموذج محلي بحجم `1.7B` يكتب مباشرة في الذاكرة دون بوابات يسبّب تسميمًا صامتًا للحقائق.
+
+<figure class="focus-figure">
+<svg class="focus-svg" viewBox="0 0 720 260" role="img" aria-label="مقارنة بين إيقاظ النموذج السحابي دائمًا وبوابة الإدراك المحلية في bunyan-perceive">
+  <rect x="378" y="10" width="334" height="240" rx="10" fill="var(--bg)" stroke="var(--border)" stroke-width="1.5" />
+  <text x="545" y="36" text-anchor="middle" fill="var(--text)" font-size="13.5" font-weight="700">النهج الساذج: سحابي دائم أو 1.7B بلا ضوابط</text>
+  <rect x="394" y="54" width="302" height="36" rx="6" fill="var(--bg-soft)" stroke="var(--border)" />
+  <text x="545" y="76" text-anchor="middle" fill="var(--text)" font-size="11.5">نموذج كبير لكل "تمام": تكلفة وزمن عاليان</text>
+  <rect x="394" y="102" width="302" height="36" rx="6" fill="var(--bg-soft)" stroke="var(--border)" />
+  <text x="545" y="124" text-anchor="middle" fill="var(--text)" font-size="11.5">نموذج 1.7B حر: 11.7% فقط JSON سليم</text>
+  <rect x="394" y="150" width="302" height="36" rx="6" fill="var(--bg-soft)" stroke="var(--border)" />
+  <text x="545" y="172" text-anchor="middle" fill="var(--text)" font-size="11.5">تمرير claims[] بلا بوابة: 95.0% تسميم فخاخ</text>
+  <rect x="394" y="198" width="302" height="36" rx="6" fill="var(--bg-soft)" stroke="var(--border)" stroke-dasharray="4 3" />
+  <text x="545" y="220" text-anchor="middle" fill="var(--muted)" font-size="11.5">متوسط السلسلة: AUROC 0.391 (تَشَبُّع أعمى)</text>
+
+  <rect x="8" y="10" width="334" height="240" rx="10" fill="var(--bg)" stroke="var(--accent)" stroke-width="1.8" />
+  <text x="175" y="36" text-anchor="middle" fill="var(--accent)" font-size="13.5" font-weight="700">بوابة الإدراك المحلية bunyan-perceive</text>
+  <rect x="24" y="54" width="302" height="36" rx="6" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.3" />
+  <text x="175" y="76" text-anchor="middle" fill="var(--text)" font-size="11.5" font-weight="600">LFM3-1.7B Q4_K_M (1.05 GB, 810 ms) + GBNF: 100%</text>
+  <rect x="24" y="102" width="302" height="36" rx="6" fill="var(--bg-soft)" stroke="var(--border)" />
+  <text x="175" y="124" text-anchor="middle" fill="var(--text)" font-size="11.5">البوابة الصارمة تخفض التسميم: 95% -&gt; 10%</text>
+  <rect x="24" y="150" width="302" height="36" rx="6" fill="var(--bg-soft)" stroke="var(--border)" />
+  <text x="175" y="172" text-anchor="middle" fill="var(--text)" font-size="11.5">هوامش رموز القرار: AUROC 0.720 - 0.802</text>
+  <rect x="24" y="198" width="302" height="36" rx="6" fill="var(--accent-soft)" stroke="var(--accent)" />
+  <text x="175" y="220" text-anchor="middle" fill="var(--text)" font-size="11.5" font-weight="600">التصعيد الانتقائي يصل إلى 0% تسميم، وحفظ المسار B</text>
+</svg>
+<figcaption>شكل ١: نتائج القياس التجريبي المؤكّدة على نموذج LFM3-1.7B (٦٠ رسالة ثنائية اللغة على بطاقة RTX 4070): قيد GBNF + البوابة + هوامش القرار تحمي الذاكرة بتكلفة محلية ضئيلة.</figcaption>
+</figure>
+
+<details>
+<summary>جدول النتائج التجريبية المؤكّدة v0 (مقارنة Q4_K_M الحر والمقيَّد وQ8_0)</summary>
+
+أُجري القياس على `60` رسالة مجهّلة (`24` إنجليزية، `7` فصحى، `18` شامية، `11` مختلطة؛ `40` رسالة مُحدِّثة + `20` فخًّا غير مُحدِّث) على `llama.cpp b13024`:
+
+| الإعداد (`LFM3-1.7B`) | الحجم / ذروة VRAM | التزام JSON الخام | زمن p50 / p95 (ms) | تسميم الفخاخ (حر -&gt; ببوابة) | المسار B (نبرة / فكاهة) | تمييز البوابة (`seq` مقابل `geom`) | تمييز عدم التسميم (`mut_margin`) |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `Q4_K_M` حرّ (بلا GBNF) | `1,048.7 MB` / `1,391 MB` | `11.7%` (`7/60`) | `1,189.6` / `2,907.2` | `15.0%` -&gt; `5.0%` (معظمه فشل صياغة) | `10.0%` / `0.0%` | غير متاح | `0.610` |
+| **`Q4_K_M` + GBNF** | `1,048.7 MB` / `1,391 MB` | **`100.0%` (`60/60`)** | **`809.6` / `1,184.9`** | **`95.0%` -&gt; `10.0%`** | `83.3%` / **`90.0%`** | `0.391` مقابل **`0.735`** (`0.720`) | **`0.802`** |
+| **`Q8_0` + GBNF** | `1,760.7 MB` / `2,101 MB` | **`100.0%` (`60/60`)** | `1,040.4` / `1,733.0` | `50.0%` -&gt; **`5.0%`** | **`90.0%`** / `80.0%` | `0.376` مقابل **`0.751`** (`0.738`) | **`0.797`** |
+
+</details>
+
+---
+
+## ٢. معمارية Sans-I/O: تجهيز الطلب ← تشغيل النموذج ← التحقق والإخراج
+
+لا تحوي نواة `bunyan-perceive` أي عميل HTTP أو خادم async أو تعامل خفي مع القرص. يتولى البرنامج المضيف تشغيل النموذج عبر <Term id="sans-io-perception" lang="ar">نمط `Sans-I/O` (فصل الإدخال والإخراج)</Term> في ثلاث خطوات واضحة:
+
+1. **`prepare(envelope, open_proposals) -> LiftRequest`:** يربط الضمائر («أنا»، «أنت»، `I`, `you`) والتواريخ النسبية («بكرة»، `tomorrow`)، ويستخرج الروابط والبريد وأرقام المهام إضافيًا عبر `DeterministicKeyExtractor`، ثم يصدر قواعد `GBNF` متطابقة مع `JSON Schema` تضع `track_b` قبل `track_a`.
+2. **تشغيل النموذج خارجيًا:** يرسل المضيف الطلب إلى `llama-server` (أو نموذج إعادة التشغيل `ReplayModel`) ويجمع النص مع سجل احتمالات الرموز `top_logprobs`.
+3. **`verify_and_finalize(envelope, raw_model_output, margin_signal) -> PerceptionDecision`:** يفحص JSON بصرامة، ويتحقق من كل اقتباس ببايتات UTF-8، ويطبّق بوابة التعديل الصارمة، ويعاير هوامش رموز القرار، ويحفظ المسار B دائمًا، ويُخرج أربع حزم متخصصة.
+
+<figure class="focus-figure">
+<svg class="focus-svg" viewBox="0 0 720 220" role="img" aria-label="خط أنابيب Sans-I/O: تجهيز الطلب ثم استدعاء النموذج ثم التحقق والحسم">
+  <rect x="512" y="34" width="194" height="152" rx="10" fill="var(--bg)" stroke="var(--accent)" stroke-width="1.6" />
+  <text x="609" y="60" text-anchor="middle" fill="var(--accent)" font-size="13" font-weight="700">١. التجهيز (Prepare بلا شبكة)</text>
+  <text x="609" y="84" text-anchor="middle" fill="var(--text)" font-size="11">PerceptionEnvelope</text>
+  <text x="609" y="106" text-anchor="middle" fill="var(--muted)" font-size="10.5">+ ربط الضمائر والتواريخ النسبية</text>
+  <text x="609" y="126" text-anchor="middle" fill="var(--muted)" font-size="10.5">+ استخراج المفاتيح الإضافي</text>
+  <text x="609" y="148" text-anchor="middle" fill="var(--text)" font-size="10.5" font-weight="600">إصدار LiftRequest + GBNF</text>
+  <text x="609" y="168" text-anchor="middle" fill="var(--muted)" font-size="10">ترتيب track_b أولًا</text>
+
+  <line x1="512" y1="110" x2="464" y2="110" stroke="var(--accent)" stroke-width="1.8" />
+  <polygon points="464,105 454,110 464,115" fill="var(--accent)" />
+
+  <rect x="266" y="48" width="188" height="124" rx="10" fill="var(--bg-soft)" stroke="var(--border)" stroke-width="1.5" />
+  <text x="360" y="76" text-anchor="middle" fill="var(--text)" font-size="13" font-weight="700">٢. تشغيل النموذج خارجيًا</text>
+  <text x="360" y="99" text-anchor="middle" fill="var(--muted)" font-size="11">llama-server / MLX / Replay</text>
+  <text x="360" y="120" text-anchor="middle" fill="var(--text)" font-size="10.5">GBNF يضمن 100% صحة البنية</text>
+  <text x="360" y="141" text-anchor="middle" fill="var(--muted)" font-size="10.5">إعادة JSON + top_logprobs</text>
+
+  <line x1="266" y1="110" x2="218" y2="110" stroke="var(--accent)" stroke-width="1.8" />
+  <polygon points="218,105 208,110 218,115" fill="var(--accent)" />
+
+  <rect x="14" y="24" width="194" height="172" rx="10" fill="var(--bg)" stroke="var(--accent)" stroke-width="1.6" />
+  <text x="111" y="50" text-anchor="middle" fill="var(--accent)" font-size="13" font-weight="700">٣. التحقق والحسم (Verify)</text>
+  <text x="111" y="74" text-anchor="middle" fill="var(--text)" font-size="11">فحص صارم لبنية JSON</text>
+  <text x="111" y="95" text-anchor="middle" fill="var(--text)" font-size="11">فحص الاقتباس ببايتات UTF-8</text>
+  <text x="111" y="116" text-anchor="middle" fill="var(--text)" font-size="11">بوابة منع تسميم المسار A</text>
+  <text x="111" y="137" text-anchor="middle" fill="var(--text)" font-size="11">تصعيد ثلاثي بهامش القرار</text>
+  <text x="111" y="160" text-anchor="middle" fill="var(--accent)" font-size="10.5" font-weight="600">حفظ المسار B + ٤ حزم مخرج</text>
+  <text x="111" y="179" text-anchor="middle" fill="var(--muted)" font-size="10">Ground | Focus | Wake | Prov</text>
+</svg>
+<figcaption>شكل ٢: دورة Sans-I/O الكاملة — طبقة الإدراك تبقى نقية بلا شبكة بينما ينفذ المضيف استدعاءات النموذج بالمحرك الذي يختاره.</figcaption>
+</figure>
+
+<details>
+<summary>مقتطف من قواعد GBNF المصدَّرة وبنية الحقول (`schema.rs`)</summary>
+
+تتطابق قواعد `export_gbnf_grammar()` حرفيًا مع `export_json_schema()` وفك الترميز في `serde`:
+
+```text
+# مقتطف من قواعد GBNF المصدَّرة
+root ::= ws "{" ws "\"track_b\"" ws ":" ws track-b ws "," ws "\"track_a\"" ws ":" ws track-a ws "}" ws
+track-b ::= "{" ws "\"social_tone\"" ws ":" ws social-tone ws "," ws "\"summary_notes\"" ws ":" ws string ws "}"
+track-a ::= "{" ws "\"dialogue_act\"" ws ":" ws dialogue-act ws "," ws "\"modality\"" ws ":" ws modality ws "," ws "\"polarity\"" ws ":" ws polarity ws "," ws "\"should_mutate_belief\"" ws ":" ws boolean ws "," ws "\"claims\"" ws ":" ws claims-array ws "}"
+```
+
+وضع `track_b` أولًا يجبر النموذج على تدوين نبرة السخرية أو المزاح (`sarcastic`, `joking`) قبل حسم حقل `should_mutate_belief`.
+
+</details>
+
+---
+
+## ٣. التحقق الحرفي من الاقتباس ببايتات UTF-8 وتطبيع الإملاء العربي
+
+يجب أن يستند كل ادعاء مقبول إلى اقتباس حقيقي عبر <Term id="verbatim-utf8-span-grounding" lang="ar">التحقق الحرفي لمقتطف الإثبات ببايتات `UTF-8`</Term> (`span.rs`):
+
+- **الرسالة أولًا ثم الاقتراحات المفتوحة:** يطابق المحرك داخل الرسالة الواردة أولًا (`94.67%` في `v0`) ثم يبحث عند الحاجة داخل `open_proposals` (`97.33%` في كامل المغلّف — ضروري لتأكيدات قصيرة مثل `"تمام"` أو `"sounds good"`).
+- **تطبيع الإملاء العربي مع خريطة البايت الأصلية:** إذا أسقط النموذج الشدّة أو التشكيل أو خلط بين `أ/إ/آ` و`ا` أو `ة` و`ه`، تطابق الدالة `normalize_arabic_with_map()` النص المطبَّع وتُعيد مؤشر `(start_byte, end_byte)` يقع بدقة تامة على حدود حروف `UTF-8` الأصلية.
+- **كشف الاختلاق آليًا:** أي إعادة صياغة مخترعة (`2.67%` في `v0`) تفشل فورًا وتعود برسالة `SpanMismatch`.
+
+<figure class="focus-figure">
+<svg class="focus-svg" viewBox="0 0 720 225" role="img" aria-label="فحص الاقتباس العربي ببايتات UTF-8 مع تطبيع الهمزات والتاء المربوطة والتشكيل">
+  <rect x="12" y="18" width="696" height="58" rx="8" fill="var(--bg)" stroke="var(--border)" stroke-width="1.4" />
+  <text x="360" y="40" text-anchor="middle" fill="var(--muted)" font-size="11.5">نص المغلّف الأصلي (بايتات UTF-8)</text>
+  <text x="360" y="61" text-anchor="middle" fill="var(--text)" font-size="13" font-weight="600" dir="rtl">أنا رح أتابع الشَّحنة OPS-42 بكرة</text>
+
+  <line x1="470" y1="76" x2="540" y2="112" stroke="var(--accent)" stroke-width="1.6" />
+  <line x1="250" y1="76" x2="180" y2="112" stroke="var(--muted)" stroke-width="1.5" stroke-dasharray="4 3" />
+
+  <rect x="372" y="114" width="332" height="94" rx="8" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.5" />
+  <text x="538" y="138" text-anchor="middle" fill="var(--accent)" font-size="12.5" font-weight="700">تطابق: "اتابع الشحنه OPS-42"</text>
+  <text x="538" y="159" text-anchor="middle" fill="var(--text)" font-size="11">تطبيع: أ -&gt; ا، ة -&gt; ه، وحذف التشكيل والتطويل</text>
+  <text x="538" y="180" text-anchor="middle" fill="var(--text)" font-size="11" font-weight="600">إرجاع حدود [start..end] صالحة في UTF-8</text>
+  <text x="538" y="197" text-anchor="middle" fill="var(--muted)" font-size="10.5">VerifiedSpan(NormalizedArabic)</text>
+
+  <rect x="16" y="114" width="332" height="94" rx="8" fill="var(--bg-soft)" stroke="var(--border)" stroke-width="1.5" />
+  <text x="182" y="138" text-anchor="middle" fill="var(--text)" font-size="12.5" font-weight="700">مرفوض: "ملخص معاد الصياغة غير موجود"</text>
+  <text x="182" y="159" text-anchor="middle" fill="var(--muted)" font-size="11">غائب عن الرسالة والاقتراحات والجولات السابقة</text>
+  <text x="182" y="180" text-anchor="middle" fill="var(--text)" font-size="11" font-weight="600">يرد خطأ SpanMismatch(NotFoundInEnvelope)</text>
+  <text x="182" y="197" text-anchor="middle" fill="var(--muted)" font-size="10.5">يُحجَر الادعاء ويُحوَّل للتصعيد Escalate</text>
+</svg>
+<figcaption>شكل ٣: خريطة البايتات العكسية تربط الاقتباس العربي المطبَّع بموضعه الأصلي دون تقطيع الحروف أو قبول اقتباسات مختلقة.</figcaption>
+</figure>
+
+---
+
+## ٤. لماذا تتفوّق هوامش رموز القرار على متوسط السلسلة المشبَع؟ (`0.391 ← 0.802`)
+
+لماذا سقط مقياس `seq_conf` التقليدي إلى أداء أسوأ من التخمين العشوائي في تجارب `v0`؟ بسبب ظاهرة <Term id="sequence-mean-logprob-saturation" lang="ar">تَشَبُّع متوسط احتمالات التسلسل (`Sequence-Mean Saturation`)</Term>:
+
+- نحو `70%` من رموز مخرج `GBNF` هي أقواس واقتباسات وأسماء حقول ثابتة مثل `"dialogue_act":` احتمالاتها تقارب `1.0` إجباريًا.
+- حساب المتوسط على السلسلة كلها يطمس التردّد الموجود في **رموز القرار المعنوية القليلة**، فيسقط تمييز الأخطاء `AUROC` إلى **`0.391`** على `Q4_K_M` و**`0.376`** على `Q8_0`.
+- عند عزل <Term id="decision-token-logprob-margin" lang="ar">هوامش احتمالات رموز القرار</Term> (`key_field_min_prob`, `gate_geom_prob`, `mutation_gate_margin`)، يقفز التمييز فورًا إلى **`AUROC 0.720–0.802`**.
+
+<figure class="focus-figure">
+<svg class="focus-svg" viewBox="0 0 720 245" role="img" aria-label="تَشبُّع متوسط السلسلة عند AUROC 0.391 مقابل تفوق هوامش رموز القرار حتى 0.802">
+  <rect x="10" y="14" width="700" height="218" rx="10" fill="var(--bg)" stroke="var(--border)" stroke-width="1.5" />
+  <text x="360" y="40" text-anchor="middle" fill="var(--text)" font-size="13.5" font-weight="700">قدرة تمييز الأخطاء AUROC على LFM3-1.7B Q4_K_M + GBNF</text>
+
+  <text x="235" y="79" text-anchor="end" fill="var(--muted)" font-size="11.5" dir="ltr">seq_conf (Track A Gate)</text>
+  <rect x="248" y="65" width="156" height="20" rx="4" fill="var(--bg-soft)" stroke="var(--border)" />
+  <text x="414" y="79" fill="var(--muted)" font-size="11.5" font-weight="600">0.391 (تَشَبُّع بسبب أقواس GBNF!)</text>
+
+  <text x="235" y="114" text-anchor="end" fill="var(--text)" font-size="11.5" dir="ltr">key_field_min_prob (Gate)</text>
+  <rect x="248" y="100" width="288" height="20" rx="4" fill="var(--accent-soft)" stroke="var(--accent)" />
+  <text x="546" y="114" fill="var(--accent)" font-size="11.5" font-weight="700">0.720 (0.738 على Q8_0)</text>
+
+  <text x="235" y="149" text-anchor="end" fill="var(--text)" font-size="11.5" dir="ltr">gate_geom_prob (Gate)</text>
+  <rect x="248" y="135" width="294" height="20" rx="4" fill="var(--accent-soft)" stroke="var(--accent)" />
+  <text x="552" y="149" fill="var(--accent)" font-size="11.5" font-weight="700">0.735 (0.751 على Q8_0)</text>
+
+  <text x="235" y="184" text-anchor="end" fill="var(--text)" font-size="11.5" dir="ltr">mutation_gate_margin (Non-Poison)</text>
+  <rect x="248" y="170" width="321" height="20" rx="4" fill="var(--accent)" />
+  <text x="579" y="184" fill="var(--accent)" font-size="12" font-weight="700">0.802 (0.797 على Q8_0)</text>
+
+  <line x1="448" y1="54" x2="448" y2="198" stroke="var(--muted)" stroke-width="1.2" stroke-dasharray="4 3" />
+  <text x="448" y="216" text-anchor="middle" fill="var(--muted)" font-size="10.5">حد العشوائية 0.50 (المقياس الكامل 400 px = 1.00 AUROC)</text>
+</svg>
+<figcaption>شكل ٤: رموز التنسيق الإجبارية تضلل المتوسط الكلي، بينما تعيد هوامش رموز القرار إشارة المعايرة الصادقة.</figcaption>
+</figure>
+
+<details>
+<summary>معادلات استخراج هامش رموز القرار وتشخيص التَشَبُّع (`calibration.rs`)</summary>
+
+لكل حقل قرار $f \in \{\text{dialogue\_act}, \text{modality}, \text{polarity}, \text{should\_mutate\_belief}\}$ تغطّي رموزه $T_f$:
+
+$$
+p_f = \exp\!\left(\sum_{t \in T_f} \ell_t\right), \qquad m_f = \min_{t \in T_f}\left(\ell_t - \max_{\substack{v \in \text{top\_k}(t) \\ \text{norm}(v) \neq \text{norm}(t)}} \ell_t(v)\right)
+$$
+
+تُستبعد مجرد اختلافات المسافات أو حالة الأحرف من المنافسين حتى يُقاس هامش الاختيار المعنوي الحقيقي فقط. وتنذر دالة `diagnose_sequence_saturation()` تلقائيًا عندما تتجاوز رموز البنية `40%` مع فجوة `seq_conf - key_field_min_prob >= 0.15`.
+
+</details>
+
+---
+
+## ٥. بوابة التعديل الصارمة وتوزيع المسارين على الحزم الأربع
+
+يرفض <Term id="dual-track-perception" lang="ar">الإدراك ثنائي المسار</Term> إسقاط السياق البشري أو خلط المزاح بالحقائق. حتى عندما يسرّب النموذج الصغير `claims[]` داخل تعليق ساخر (`95.0%` تسميم بدون تصفية)، توقف <Term id="strict-mutation-gate" lang="ar">بوابة التعديل الصارمة</Term> (`evaluate_mutation_gate`) تعديل الحالة (`10.0%` على `Q4_K_M` و`5.0%` على `Q8_0`) وتحجز الادعاءات المسرّبة مع سبب واضح، بينما يحفظ **المسار B** (`SocialSignal`) النبرة والنص الخام والضمائر والمفاتيح المضافة دائمًا.
+
+<figure class="focus-figure">
+<svg class="focus-svg" viewBox="0 0 720 265" role="img" aria-label="البوابة الصارمة للمسار A وحفظ المسار B وتوزيع المخرجات على أربع حزم">
+  <rect x="542" y="88" width="164" height="88" rx="10" fill="var(--bg)" stroke="var(--accent)" stroke-width="1.6" />
+  <text x="624" y="114" text-anchor="middle" fill="var(--text)" font-size="12.5" font-weight="700">CandidateLift</text>
+  <text x="624" y="135" text-anchor="middle" fill="var(--muted)" font-size="10.5">المسار B أولًا ثم المسار A</text>
+  <text x="624" y="154" text-anchor="middle" fill="var(--accent)" font-size="10.5" font-weight="600">بوابة التعديل + فحص UTF-8</text>
+
+  <line x1="542" y1="112" x2="488" y2="54" stroke="var(--accent)" stroke-width="1.7" />
+  <line x1="542" y1="152" x2="488" y2="210" stroke="var(--muted)" stroke-width="1.6" />
+
+  <rect x="260" y="20" width="228" height="72" rx="8" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.5" />
+  <text x="374" y="42" text-anchor="middle" fill="var(--accent)" font-size="12" font-weight="700">المسار B: SocialSignal (محفوظ دائمًا)</text>
+  <text x="374" y="61" text-anchor="middle" fill="var(--text)" font-size="10.5">النبرة، ملخص الفكاهة، النص الخام</text>
+  <text x="374" y="78" text-anchor="middle" fill="var(--muted)" font-size="10">لا إسقاط صامت لأي رسالة بشرية</text>
+
+  <rect x="260" y="168" width="228" height="80" rx="8" fill="var(--bg-soft)" stroke="var(--border)" stroke-width="1.5" />
+  <text x="374" y="191" text-anchor="middle" fill="var(--text)" font-size="12" font-weight="700">المسار A: البوابة + سلسلة الثقة</text>
+  <text x="374" y="210" text-anchor="middle" fill="var(--muted)" font-size="10.5">تسميم الفخاخ: 95% -&gt; 10% -&gt; 0%</text>
+  <text x="374" y="229" text-anchor="middle" fill="var(--text)" font-size="10.5">حَجْر النكات والشك والاقتباس غير المثبت</text>
+
+  <line x1="260" y1="56" x2="212" y2="42" stroke="var(--muted)" stroke-width="1.5" />
+  <line x1="260" y1="204" x2="212" y2="96" stroke="var(--accent)" stroke-width="1.6" />
+  <line x1="260" y1="208" x2="212" y2="152" stroke="var(--muted)" stroke-width="1.5" />
+  <line x1="260" y1="216" x2="212" y2="212" stroke="var(--muted)" stroke-width="1.5" />
+
+  <rect x="14" y="18" width="198" height="46" rx="7" fill="var(--bg)" stroke="var(--border)" />
+  <text x="113" y="38" text-anchor="middle" fill="var(--text)" font-size="11.5" font-weight="700">FocusHandoff (bunyan-focus)</text>
+  <text x="113" y="54" text-anchor="middle" fill="var(--muted)" font-size="10">الفعل الحواري والاقتراحات والمقاطعات</text>
+
+  <rect x="14" y="74" width="198" height="48" rx="7" fill="var(--accent-soft)" stroke="var(--accent)" />
+  <text x="113" y="94" text-anchor="middle" fill="var(--accent)" font-size="11.5" font-weight="700">GroundHandoff (bunyan-ground)</text>
+  <text x="113" y="110" text-anchor="middle" fill="var(--text)" font-size="10">الكيانات + الادعاءات المقبولة محليًا فقط</text>
+
+  <rect x="14" y="132" width="198" height="46" rx="7" fill="var(--bg)" stroke="var(--border)" />
+  <text x="113" y="152" text-anchor="middle" fill="var(--text)" font-size="11.5" font-weight="700">WakeHandoff (bunyan-wake)</text>
+  <text x="113" y="168" text-anchor="middle" fill="var(--muted)" font-size="10">الاستعجال والمفاجأة وحالة التصعيد</text>
+
+  <rect x="14" y="188" width="198" height="50" rx="7" fill="var(--bg)" stroke="var(--border)" />
+  <text x="113" y="208" text-anchor="middle" fill="var(--text)" font-size="11.5" font-weight="700">ProvenanceHandoff</text>
+  <text x="113" y="225" text-anchor="middle" fill="var(--muted)" font-size="10">بايتات الاقتباس وسجل النموذج والهامش</text>
+</svg>
+<figcaption>شكل ٥: لا تصل أي ادعاءات إلى GroundHandoff إلّا عند اجتياز البوابة وقرار AcceptLocal معًا، بينما يُحفظ السياق الاجتماعي للجميع.</figcaption>
+</figure>
+
+---
+
+## ٦. سلسلة التغطية والمخاطرة ثلاثية القرارات (`AcceptLocal | Escalate | Abstain`)
+
+تدمج هذه السلسلة <Term id="ece-calibration" lang="ar">معايرة `Platt` المتصلة</Term> مع <Term id="split-conformal-thresholds" lang="ar">العتبات التوافقية المنقسمة (`Split-Conformal`)</Term> و<Term id="bayes-risk-gate" lang="ar">بوابة مخاطرة بايز</Term> لصنع <Term id="risk-coverage-cascade" lang="ar">سلسلة تغطية ومخاطرة ثلاثية</Term>:
+
+- **$\hat{p} \ge \tau_{\text{high}}$** (مع هامش قرار آمن واقتباس موثق): **`AcceptLocal`** — قبول محلي مجاني تقريبًا.
+- **$\tau_{\text{low}} \le \hat{p} < \tau_{\text{high}}$** (أو هامش متقارب أو فشل اقتباس): **`Escalate`** — تصعيد ذكي لنموذج سحابي أقوى.
+- **$\hat{p} < \tau_{\text{low}}$**: **`Abstain`** — امتناع آمن دون تعديل المعتقدات.
+
+<figure class="focus-figure">
+<svg class="focus-svg" viewBox="0 0 720 245" role="img" aria-label="منحنى التغطية والمخاطرة عند تصعيد أضعف الرسائل حسب هامش القرار">
+  <rect x="10" y="14" width="700" height="218" rx="10" fill="var(--bg)" stroke="var(--border)" stroke-width="1.5" />
+  <text x="360" y="38" text-anchor="middle" fill="var(--text)" font-size="13.5" font-weight="700">منحنى التغطية والمخاطرة: نسبة التسميم المتبقي مقابل التصعيد</text>
+
+  <line x1="78" y1="184" x2="430" y2="184" stroke="var(--muted)" stroke-width="1.4" />
+  <line x1="78" y1="58" x2="78" y2="184" stroke="var(--muted)" stroke-width="1.4" />
+  <text x="68" y="66" text-anchor="end" fill="var(--muted)" font-size="10">10%</text>
+  <text x="68" y="124" text-anchor="end" fill="var(--muted)" font-size="10">5%</text>
+  <text x="68" y="187" text-anchor="end" fill="var(--muted)" font-size="10">0%</text>
+  <text x="78" y="202" text-anchor="middle" fill="var(--muted)" font-size="10">0% تصعيد</text>
+  <text x="218" y="202" text-anchor="middle" fill="var(--muted)" font-size="10">20%</text>
+  <text x="288" y="202" text-anchor="middle" fill="var(--muted)" font-size="10">30%</text>
+  <text x="428" y="202" text-anchor="middle" fill="var(--muted)" font-size="10">50%</text>
+
+  <polyline points="78,64 148,124 218,124 288,124 428,124" fill="none" stroke="var(--muted)" stroke-width="2" stroke-dasharray="5 3" />
+  <text x="310" y="113" fill="var(--muted)" font-size="10.5">seq_mean_logprob (عالق عند 5%)</text>
+
+  <polyline points="78,64 148,124 218,124 288,124 428,184" fill="none" stroke="var(--accent)" stroke-width="2.6" />
+  <circle cx="428" cy="184" r="4.5" fill="var(--accent)" />
+  <text x="235" y="164" fill="var(--accent)" font-size="11" font-weight="700">mutation_gate_margin (يهبط إلى 0.0%)</text>
+
+  <rect x="458" y="58" width="234" height="142" rx="8" fill="var(--bg-soft)" stroke="var(--border)" />
+  <text x="575" y="80" text-anchor="middle" fill="var(--text)" font-size="12" font-weight="700">حدود بايز الثلاثية</text>
+  <text x="575" y="102" text-anchor="middle" fill="var(--accent)" font-size="11" font-weight="600">p &gt;= 0.85: قبول محلي (AcceptLocal)</text>
+  <text x="575" y="124" text-anchor="middle" fill="var(--text)" font-size="11">0.375..0.85: تصعيد (Escalate)</text>
+  <text x="575" y="146" text-anchor="middle" fill="var(--muted)" font-size="11">p &lt; 0.375: امتناع آمن (Abstain)</text>
+  <text x="575" y="172" text-anchor="middle" fill="var(--muted)" font-size="10">يصل Q8_0 لصفر تسميم عند 30%،</text>
+  <text x="575" y="187" text-anchor="middle" fill="var(--muted)" font-size="10">وQ4_K_M عند 50% تصعيد.</text>
+</svg>
+<figcaption>شكل ٦: الانتقاء عبر هامش بوابة التعديل يقضي على التسميم المتبقي، بينما يفشل متوسط السلسلة المشبع في كشف الفخاخ.</figcaption>
+</figure>
+
+<details>
+<summary>اشتقاق عتبات بايز والمئيني التوافقي ومعدل التعلّم المتصل (`calibration.rs`)</summary>
+
+مع تكاليف الخطأ غير المتماثلة $C_{\text{FA}} = 20.0$ (قبول خطأ)، و$C_{\text{ESC}} = 3.0$ (تكلفة التصعيد)، و$C_{\text{FR}} = 8.0$ (رفض صواب)، و$C_{\text{ABST}} = 0.0$:
+
+$$
+\tau_{\text{low}} = \frac{C_{\text{ESC}} - C_{\text{ABST}}}{C_{\text{FR}}} = 0.375, \qquad \tau_{\text{high}} = 1 - \frac{C_{\text{ESC}}}{C_{\text{FA}}} = 0.850
+$$
+
+وعند تمرير سجل أخطاء المعايرة $\{e_1 \le \dots \le e_m\}$، ترفع دالة `fit_split_conformal` الحد الأعلى إلى الرتبة $k = \lceil (m+1)(1-\alpha) \rceil$ لضمان بقاء القبول الخاطئ تحت $\alpha$، بينما يحدّث `record_outcome` أوزان `Platt` مباشرة عند كل تغذية راجعة.
+
+</details>
+
+---
+
+## ٧. حدود النموذج الصريحة والخطوة التالية
+
+1. **الضمائر الغائبة المركّبة («هو»، «إياه»):** يحلّ الربط الحتمي ضمائر المتكلم والمخاطب («أنا»، «أنت»، `I`, `you`)، أما ضمائر الغائب غير المحلولة فتُحجَر لحماية الرسم البياني بدل التخمين.
+2. **السخرية الهادئة بلا مبالغة واضحة:** تظل الفكاهة الجافة أصعب فئة على النماذج الصغيرة (`30%` دقة في تصنيف `Joke` على `1.7B`)، وهنا يعمل التصعيد بهامش القرار كصمام أمان أساسي.
+3. **أوزان التحقق الدلالي `NLI` اختيارية للمضيف:** نوفّر منفذ `EntailmentVerifier` دون ربط مكتبات ثقيلة داخل نواة `Rust`.
+
+لاستكشاف التنفيذ خطوة بخطوة، تصفّح جولة القراءة في [`crates/bunyan-perceive/src/lib.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-perceive/src/lib.rs) أو شغّل المحاكاة التفاعلية ثنائية اللغة:
+
+```bash
+cargo run -p bunyan-perceive --example walkthrough
+```

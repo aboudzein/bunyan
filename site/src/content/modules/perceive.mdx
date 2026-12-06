@@ -1,0 +1,355 @@
+---
+title: "bunyan-perceive: Constrained GBNF, Verbatim Spans & Decision-Token Calibration"
+crateName: "bunyan-perceive"
+description: "Inside bunyan-perceive: Sans-I/O perception, byte-locked GBNF grammar export, verbatim UTF-8 span grounding, decision-token margin calibration, strict Track A gating, and 4-way fan-out."
+date: 2026-12-06
+status: "live"
+repoPath: "crates/bunyan-perceive"
+lang: "en"
+---
+
+import Term from '../../components/Term.astro';
+
+`bunyan-perceive` is the seventh pillar in Bunyan. While [`bunyan-ground`](../ground/) anchors entities and predicates and [`bunyan-wake`](../wake/) decides *when* an assistant should wake up, `bunyan-perceive` sits directly at the noisy multilingual intake boundary — turning raw English, Arabic (`MSA` and Levantine), and code-switched messages into calibrated, span-verified signals without waking frontier LLMs on every joke or trusting brittle raw-model outputs.
+
+Everything inside [`crates/bunyan-perceive`](https://github.com/aboudzein/bunyan/tree/main/crates/bunyan-perceive) compiles as pure zero-I/O Rust (`default = []`), separated behind <Term id="hexagonal-port" lang="en">hexagonal ports</Term> with optional <Term id="cargo-feature-flag" lang="en">Cargo feature flags</Term> enabling bundled SQLite persistence (`sqlite`) and a 6-tool stdio JSON-RPC 2.0 server (`mcp`).
+
+---
+
+## Before the theory: a real-life example (Input → What Happens → Output)
+
+Suppose your assistant is watching four messages arrive inside `ScopeId("engineering-ops")`.
+
+<div class="example-box">
+
+**Input (four realistic turns):**
+
+1. **Confirmed proposal (`direct_message`):** Maya previously asked *"Meet at 6?"* (`OpenProposal("p-meet")`). Tariq replies: **`"sounds good"`**.
+2. **Ambient chatter (`group_chat`, `open_proposals = []`):** Ten minutes later, Omar reacts: **`"sounds good"`**.
+3. **Sarcastic trap:** Freight slips three weeks and Nadia jokes: **`"Oh sure, let's just buy a private jet for the cartons"`** (and a small `1.7B` model leaks `{ entity: "freight", value: "private jet" }` inside `claims[]` even while setting `should_mutate_belief: false`).
+4. **Bilingual Levantine + structured anchor (`2026-12-06`):** Rami writes: **`"أنا رح أتابع الشَّحنة OPS-42 بكرة عبر https://status.example.com/inc/42"`**.
+
+**What Happens:**
+
+1. **<Term id="deictic-envelope-binding" lang="en">Deictic Envelope Binding</Term> &amp; Additive Anchors (`envelope.rs`):** Before any model runs, `"أنا"` binds to `"Rami"`, `"بكرة"` anchors to `"2026-12-07"`, and `OPS-42` + the URL are extracted without stripping a single word of human prose.
+2. **<Term id="constrained-gbnf-decoding" lang="en">Constrained GBNF</Term> + <Term id="strict-mutation-gate" lang="en">Strict Mutation Gate</Term> (`schema.rs`, `gate.rs`):** Turn 1 matches `OpenProposal("p-meet")` and emits `1` verified claim (`"Meet at 6?"`). Turn 2 sees `open_proposals = []`, refuses `Confirm`, and records an ambient `Backchannel`. Turn 3 **quarantines** the leaked `"private jet"` claim while keeping Track B `social_tone: sarcastic`.
+3. **<Term id="verbatim-utf8-span-grounding" lang="en">Verbatim UTF-8 Byte Spans</Term> + <Term id="decision-token-logprob-margin" lang="en">Decision-Token Margins</Term> (`span.rs`, `calibration.rs`):** Turn 4 folds Arabic diacritics cleanly back to original UTF-8 byte offsets and clears calibration (`mutation_gate_margin = 8.2`), whereas any uncertain or fabricated-quote turn routes cleanly to `Escalate`.
+
+**Exact Output:**
+
+- **`100%`** strict raw JSON schema compliance under exported GBNF (vs **`11.7%`** unconstrained on `1.7B`);
+- **`0`** poisoned belief claims from `"sounds good"` backchannels or `"private jet"` sarcasm;
+- **`100%`** preservation of Track B social nuance and raw text across `Ground`, `Focus`, `Wake`, and `Provenance`.
+
+</div>
+
+---
+
+## 1. Why a Local Sensory Gate Beats Waking a Frontier Model on Every Message
+
+Every real chat stream is mostly low-stakes chatter, banter, short acknowledgments, and ambiguous fragments. Always waking a cloud frontier LLM wastes budget and attention; conversely, running a tiny local `1B–2B` model *without* strict gating and span verification silently corrupts durable memory.
+
+<figure class="focus-figure">
+<svg class="focus-svg" viewBox="0 0 720 260" role="img" aria-label="Comparing waking a frontier LLM on every message versus bunyan-perceive local sensory gate">
+  <rect x="8" y="10" width="334" height="240" rx="10" fill="var(--bg)" stroke="var(--border)" stroke-width="1.5" />
+  <text x="175" y="36" text-anchor="middle" fill="var(--text)" font-size="13.5" font-weight="700">Naive: Wake Frontier LLM or Unfiltered 1.7B</text>
+  <rect x="24" y="54" width="302" height="36" rx="6" fill="var(--bg-soft)" stroke="var(--border)" />
+  <text x="175" y="76" text-anchor="middle" fill="var(--text)" font-size="11.5">Frontier on every "sounds good": $$$ &amp; high latency</text>
+  <rect x="24" y="102" width="302" height="36" rx="6" fill="var(--bg-soft)" stroke="var(--border)" />
+  <text x="175" y="124" text-anchor="middle" fill="var(--text)" font-size="11.5">Unconstrained 1.7B: only 11.7% valid raw JSON</text>
+  <rect x="24" y="150" width="302" height="36" rx="6" fill="var(--bg-soft)" stroke="var(--border)" />
+  <text x="175" y="172" text-anchor="middle" fill="var(--text)" font-size="11.5">Unfiltered claims[]: 95.0% trap poisoning</text>
+  <rect x="24" y="198" width="302" height="36" rx="6" fill="var(--bg-soft)" stroke="var(--border)" stroke-dasharray="4 3" />
+  <text x="175" y="220" text-anchor="middle" fill="var(--muted)" font-size="11.5">Seq-mean confidence: AUROC 0.391 (blind!)</text>
+
+  <rect x="378" y="10" width="334" height="240" rx="10" fill="var(--bg)" stroke="var(--accent)" stroke-width="1.8" />
+  <text x="545" y="36" text-anchor="middle" fill="var(--accent)" font-size="13.5" font-weight="700">bunyan-perceive Local Sensory Gate</text>
+  <rect x="394" y="54" width="302" height="36" rx="6" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.3" />
+  <text x="545" y="76" text-anchor="middle" fill="var(--text)" font-size="11.5" font-weight="600">LFM3-1.7B Q4_K_M (1.05 GB, 810 ms p50) + GBNF: 100%</text>
+  <rect x="394" y="102" width="302" height="36" rx="6" fill="var(--bg-soft)" stroke="var(--border)" />
+  <text x="545" y="124" text-anchor="middle" fill="var(--text)" font-size="11.5">Strict Mutation Gate: 95% -&gt; 10% trap poisoning</text>
+  <rect x="394" y="150" width="302" height="36" rx="6" fill="var(--bg-soft)" stroke="var(--border)" />
+  <text x="545" y="172" text-anchor="middle" fill="var(--text)" font-size="11.5">Decision-token margins: AUROC 0.720-0.802</text>
+  <rect x="394" y="198" width="302" height="36" rx="6" fill="var(--accent-soft)" stroke="var(--accent)" />
+  <text x="545" y="220" text-anchor="middle" fill="var(--text)" font-size="11.5" font-weight="600">Selective Escalation hits 0% poisoning, Track B kept</text>
+</svg>
+<figcaption>Figure 1: Verified empirical baseline (LFM3-1.7B Q4_K_M, 60 bilingual cases, RTX 4070) — constrained decoding + gating + decision-token margins eliminate poisoning while keeping local inference compact.</figcaption>
+</figure>
+
+<details>
+<summary>Verified empirical v0 baseline metrics (LFM3-1.7B Q4_K_M vs Unconstrained vs Q8_0)</summary>
+
+Measured on `60` anonymized bilingual messages (`24` English, `7` Arabic MSA, `18` Levantine Arabic, `11` AR-EN code-switched; `40` mutating + `20` non-mutating traps) using `LiquidAI/LFM3-1.7B-GGUF` on `llama.cpp b13024` (CUDA 12.8, RTX 4070):
+
+| Configuration | Disk / Peak VRAM | Raw Schema Valid | p50 / p95 ms | Trap Poison (Unfilt -&gt; Gated) | Track B Tone / Humor | Track A Gate AUROC (`seq` vs `geom_prob`) | Gate-Only Non-Poison AUROC (`mut_margin`) |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `Q4_K_M` Unconstrained | `1,048.7 MB` / `1,391 MB` | `11.7%` (`7/60`) | `1,189.6` / `2,907.2` | `15.0%` -&gt; `5.0%` (mostly parse fail) | `10.0%` / `0.0%` | `n/a` | `0.610` |
+| **`Q4_K_M` + GBNF** | `1,048.7 MB` / `1,391 MB` | **`100.0%` (`60/60`)** | **`809.6` / `1,184.9`** | **`95.0%` -&gt; `10.0%`** | `83.3%` / **`90.0%`** | `0.391` vs **`0.735`** (`0.720` min) | **`0.802`** |
+| **`Q8_0` + GBNF** | `1,760.7 MB` / `2,101 MB` | **`100.0%` (`60/60`)** | `1,040.4` / `1,733.0` | `50.0%` -&gt; **`5.0%`** | **`90.0%`** / `80.0%` | `0.376` vs **`0.751`** (`0.738` min) | **`0.797`** |
+
+</details>
+
+---
+
+## 2. Sans-I/O Architecture: Prepare → Call Model → Verify & Finalize
+
+Inside `bunyan-perceive`, there is zero HTTP client, zero async runtime, and zero hidden filesystem access. The host owns model invocation using <Term id="sans-io-perception" lang="en">Sans-I/O perception</Term>:
+
+1. **`prepare(envelope, open_proposals) -> LiftRequest`:** Deterministically resolves `"I"`/`"you"`/`"أنا"`/`"أنت"` and relative dates (`"tomorrow"`, `"بكرة"`), runs `DeterministicKeyExtractor` (URLs, emails, PR refs, task keys, ISO dates) additively, and emits a byte-locked Draft 2020-12 JSON Schema + `llama.cpp` GBNF grammar where `track_b` precedes `track_a`.
+2. **External Model Execution:** The host calls `llama-server` (or `DeterministicStubModel` / `ReplayModel`) and captures raw JSON + per-token `top_logprobs`.
+3. **`verify_and_finalize(envelope, raw_model_output, margin_signal) -> PerceptionDecision`:** Strictly parses the JSON, grounds every quote byte-for-byte in UTF-8, runs the strict Track A mutation gate, calibrates decision-token margins through the 3-way Bayes/conformal cascade, preserves `SocialSignal` unconditionally, and emits typed 4-way fan-out packets.
+
+<figure class="focus-figure">
+<svg class="focus-svg" viewBox="0 0 720 220" role="img" aria-label="Sans-I/O Prepare, External GBNF Model Call, and Verify Pipeline">
+  <rect x="14" y="34" width="194" height="152" rx="10" fill="var(--bg)" stroke="var(--accent)" stroke-width="1.6" />
+  <text x="111" y="60" text-anchor="middle" fill="var(--accent)" font-size="13" font-weight="700">1. Prepare (Zero-I/O)</text>
+  <text x="111" y="84" text-anchor="middle" fill="var(--text)" font-size="11">PerceptionEnvelope</text>
+  <text x="111" y="106" text-anchor="middle" fill="var(--muted)" font-size="10.5">+ Deictic bindings (I/you/dates)</text>
+  <text x="111" y="126" text-anchor="middle" fill="var(--muted)" font-size="10.5">+ Additive anchors (URL, PR, Task)</text>
+  <text x="111" y="148" text-anchor="middle" fill="var(--text)" font-size="10.5" font-weight="600">Emits LiftRequest + GBNF</text>
+  <text x="111" y="168" text-anchor="middle" fill="var(--muted)" font-size="10">track_b wired before track_a</text>
+
+  <line x1="208" y1="110" x2="256" y2="110" stroke="var(--accent)" stroke-width="1.8" />
+  <polygon points="256,105 266,110 256,115" fill="var(--accent)" />
+
+  <rect x="266" y="48" width="188" height="124" rx="10" fill="var(--bg-soft)" stroke="var(--border)" stroke-width="1.5" />
+  <text x="360" y="76" text-anchor="middle" fill="var(--text)" font-size="13" font-weight="700">2. Host Calls Model</text>
+  <text x="360" y="99" text-anchor="middle" fill="var(--muted)" font-size="11">llama-server / MLX / Replay</text>
+  <text x="360" y="120" text-anchor="middle" fill="var(--text)" font-size="10.5">GBNF locks 100% JSON syntax</text>
+  <text x="360" y="141" text-anchor="middle" fill="var(--muted)" font-size="10.5">Returns JSON + top_logprobs</text>
+
+  <line x1="454" y1="110" x2="502" y2="110" stroke="var(--accent)" stroke-width="1.8" />
+  <polygon points="502,105 512,110 502,115" fill="var(--accent)" />
+
+  <rect x="512" y="24" width="194" height="172" rx="10" fill="var(--bg)" stroke="var(--accent)" stroke-width="1.6" />
+  <text x="609" y="50" text-anchor="middle" fill="var(--accent)" font-size="13" font-weight="700">3. Verify &amp; Finalize</text>
+  <text x="609" y="74" text-anchor="middle" fill="var(--text)" font-size="11">Strict serde parse (no fences)</text>
+  <text x="609" y="95" text-anchor="middle" fill="var(--text)" font-size="11">UTF-8 byte-span ground check</text>
+  <text x="609" y="116" text-anchor="middle" fill="var(--text)" font-size="11">Strict Track A mutation gate</text>
+  <text x="609" y="137" text-anchor="middle" fill="var(--text)" font-size="11">Decision-token Bayes cascade</text>
+  <text x="609" y="160" text-anchor="middle" fill="var(--accent)" font-size="10.5" font-weight="600">Track B + 4-Way Fan-Out</text>
+  <text x="609" y="179" text-anchor="middle" fill="var(--muted)" font-size="10">Ground | Focus | Wake | Prov</text>
+</svg>
+<figcaption>Figure 2: Pure Sans-I/O lifecycle — heavy GPU or HTTP inference sits cleanly outside the Rust verification core.</figcaption>
+</figure>
+
+<details>
+<summary>Wire schema, exported GBNF grammar excerpt &amp; Rust types (`schema.rs`)</summary>
+
+Every enum and struct deserialized by `parse_candidate_lift()` comes from the same variant slices used to construct `export_json_schema()` and `export_gbnf_grammar()`:
+
+```text
+# Excerpt from export_gbnf_grammar()
+root ::= ws "{" ws "\"track_b\"" ws ":" ws track-b ws "," ws "\"track_a\"" ws ":" ws track-a ws "}" ws
+track-b ::= "{" ws "\"social_tone\"" ws ":" ws social-tone ws "," ws "\"summary_notes\"" ws ":" ws string ws "}"
+track-a ::= "{" ws "\"dialogue_act\"" ws ":" ws dialogue-act ws "," ws "\"modality\"" ws ":" ws modality ws "," ws "\"polarity\"" ws ":" ws polarity ws "," ws "\"should_mutate_belief\"" ws ":" ws boolean ws "," ws "\"claims\"" ws ":" ws claims-array ws "}"
+```
+
+Notice `track_b` comes **first**: when a teammate sends dry sarcasm or warm banter, the autoregressive model labels `social_tone` (`sarcastic`, `joking`, `playful`) and writes its `summary_notes` *before* generating `track_a.dialogue_act` and `should_mutate_belief`.
+
+</details>
+
+---
+
+## 3. Bilingual Verbatim UTF-8 Byte-Span Grounding
+
+Every accepted claim must cite a verbatim `evidence_quote` anchored to exact `(start_byte, end_byte)` offsets via <Term id="verbatim-utf8-span-grounding" lang="en">verbatim UTF-8 byte-span grounding</Term> (`span.rs`):
+
+- **Message first, envelope fallback second:** Checks `incoming_message` first (`94.67%` match rate in `v0`), then `open_proposals` (`97.33%` envelope match rate — essential for short confirmations like `"sounds good"`), `reply_to`, and `recent_turns`.
+- **Lossless Arabic normalization with back-mapping:** If an Arabic model quote omits diacritics (`تشكيل`), tatweel (`ـ`), or varies `أ/إ/آ/ٱ` vs `ا` or `ة` vs `ه`, `normalize_arabic_with_map()` matches normalized text and maps character bounds back to **valid original UTF-8 byte offsets**.
+- **Deterministic hallucination catch:** Fabricated paraphrases (`2.67%` in `v0`) never clear the gate (`SpanMismatch` triggers `Escalate` or quarantine).
+
+<figure class="focus-figure">
+<svg class="focus-svg" viewBox="0 0 720 225" role="img" aria-label="Bilingual UTF-8 byte-span verification and Arabic normalization back-mapping">
+  <rect x="12" y="18" width="696" height="58" rx="8" fill="var(--bg)" stroke="var(--border)" stroke-width="1.4" />
+  <text x="360" y="40" text-anchor="middle" fill="var(--muted)" font-size="11.5">Original Envelope Text (UTF-8 Bytes)</text>
+  <text x="360" y="61" text-anchor="middle" fill="var(--text)" font-size="13" font-weight="600" dir="rtl">أنا رح أتابع الشَّحنة OPS-42 بكرة</text>
+
+  <line x1="250" y1="76" x2="180" y2="112" stroke="var(--accent)" stroke-width="1.6" />
+  <line x1="470" y1="76" x2="540" y2="112" stroke="var(--muted)" stroke-width="1.5" stroke-dasharray="4 3" />
+
+  <rect x="16" y="114" width="332" height="94" rx="8" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.5" />
+  <text x="182" y="138" text-anchor="middle" fill="var(--accent)" font-size="12.5" font-weight="700">Matched: "اتابع الشحنه OPS-42"</text>
+  <text x="182" y="159" text-anchor="middle" fill="var(--text)" font-size="11">Fold: أ -&gt; ا, ة -&gt; ه, strip harakat ( َّ ) &amp; tatweel</text>
+  <text x="182" y="180" text-anchor="middle" fill="var(--text)" font-size="11" font-weight="600">Back-maps to valid UTF-8 [start..end] slice</text>
+  <text x="182" y="197" text-anchor="middle" fill="var(--muted)" font-size="10.5">VerifiedSpan(NormalizedArabic)</text>
+
+  <rect x="372" y="114" width="332" height="94" rx="8" fill="var(--bg-soft)" stroke="var(--border)" stroke-width="1.5" />
+  <text x="538" y="138" text-anchor="middle" fill="var(--text)" font-size="12.5" font-weight="700">Rejected: "paraphrased order summary"</text>
+  <text x="538" y="159" text-anchor="middle" fill="var(--muted)" font-size="11">Not in message, open_proposals, or recent_turns</text>
+  <text x="538" y="180" text-anchor="middle" fill="var(--text)" font-size="11" font-weight="600">Returns SpanMismatch(NotFoundInEnvelope)</text>
+  <text x="538" y="197" text-anchor="middle" fill="var(--muted)" font-size="10.5">Quarantined + routes to Escalate</text>
+</svg>
+<figcaption>Figure 3: Exact byte-offset back-mapping lets Arabic orthographic variants ground cleanly without slicing mid-codepoint or trusting fabricated quotes.</figcaption>
+</figure>
+
+---
+
+## 4. Decision-Token Margins Beat GBNF Sequence-Mean Saturation (`AUROC 0.391 → 0.802`)
+
+Why did standard logprob confidence fail completely in our `v0` GBNF runs? Because of <Term id="sequence-mean-logprob-saturation" lang="en">sequence-mean logprob saturation</Term>:
+
+- Roughly `70%+` of output tokens in a GBNF response are forced JSON syntax (`{`, `}`, `:`, `"`, `[`, `]`) or static schema keys (`"track_b"`, `"dialogue_act"`, `"claims"`). Their logprobs hover near `0.0` (`p ≈ 1.0`).
+- Taking an unweighted sequence average washes out uncertainty on the **few tokens where the model actually chooses** (`dialogue_act`, `modality`, `polarity`, `should_mutate_belief`), pulling `seq_conf` AUROC down to **`0.391`** (`Q4_K_M`) and **`0.376`** (`Q8_0`) — worse than flipping a coin!
+- Extracting <Term id="decision-token-logprob-margin" lang="en">decision-token logprob margins</Term> (`key_field_min_prob`, `gate_geom_prob`, `mutation_gate_margin`) restores clean signal separation (`AUROC 0.720–0.802`).
+
+<figure class="focus-figure">
+<svg class="focus-svg" viewBox="0 0 720 245" role="img" aria-label="GBNF sequence-mean saturation at AUROC 0.391 versus decision-token margin AUROC 0.720 to 0.802">
+  <rect x="10" y="14" width="700" height="218" rx="10" fill="var(--bg)" stroke="var(--border)" stroke-width="1.5" />
+  <text x="360" y="40" text-anchor="middle" fill="var(--text)" font-size="13.5" font-weight="700">Empirical Calibration Discrimination (AUROC on LFM3-1.7B Q4_K_M + GBNF)</text>
+
+  <text x="235" y="79" text-anchor="end" fill="var(--muted)" font-size="11.5">seq_conf (Track A Gate)</text>
+  <rect x="248" y="65" width="156" height="20" rx="4" fill="var(--bg-soft)" stroke="var(--border)" />
+  <text x="414" y="79" fill="var(--muted)" font-size="11.5" font-weight="600">0.391 (GBNF syntax saturation!)</text>
+
+  <text x="235" y="114" text-anchor="end" fill="var(--text)" font-size="11.5">key_field_min_prob (Track A Gate)</text>
+  <rect x="248" y="100" width="288" height="20" rx="4" fill="var(--accent-soft)" stroke="var(--accent)" />
+  <text x="546" y="114" fill="var(--accent)" font-size="11.5" font-weight="700">0.720 (0.738 Q8_0)</text>
+
+  <text x="235" y="149" text-anchor="end" fill="var(--text)" font-size="11.5">gate_geom_prob (Track A Gate)</text>
+  <rect x="248" y="135" width="294" height="20" rx="4" fill="var(--accent-soft)" stroke="var(--accent)" />
+  <text x="552" y="149" fill="var(--accent)" font-size="11.5" font-weight="700">0.735 (0.751 Q8_0)</text>
+
+  <text x="235" y="184" text-anchor="end" fill="var(--text)" font-size="11.5">mutation_gate_margin (Non-Poisoning)</text>
+  <rect x="248" y="170" width="321" height="20" rx="4" fill="var(--accent)" />
+  <text x="579" y="184" fill="var(--accent)" font-size="12" font-weight="700">0.802 (0.797 Q8_0)</text>
+
+  <line x1="448" y1="54" x2="448" y2="198" stroke="var(--muted)" stroke-width="1.2" stroke-dasharray="4 3" />
+  <text x="448" y="216" text-anchor="middle" fill="var(--muted)" font-size="10.5">0.50 random baseline (400 px scale = 1.00 AUROC)</text>
+</svg>
+<figcaption>Figure 4: Forced JSON tokens pull sequence averages near 1.0 regardless of errors; isolating decision-token margins recovers high AUROC across Q4_K_M and Q8_0.</figcaption>
+</figure>
+
+<details>
+<summary>Semantic margin formulas &amp; GBNF saturation detection (`calibration.rs`)</summary>
+
+For each Track A decision field $f \in \{\text{dialogue\_act}, \text{modality}, \text{polarity}, \text{should\_mutate\_belief}\}$ whose string/boolean value overlaps generated token indices $T_f$:
+
+$$
+p_f = \exp\!\left(\sum_{t \in T_f} \ell_t\right), \qquad m_f = \min_{t \in T_f}\left(\ell_t - \max_{\substack{v \in \text{top\_k}(t) \\ \text{norm}(v) \neq \text{norm}(t)}} \ell_t(v)\right)
+$$
+
+Whitespace and casing duplicates of the chosen token (e.g. `" true"` vs `"true"`) are excluded from competing alternatives so only genuine semantic rivals count. `diagnose_sequence_saturation()` flags saturation whenever forced syntax tokens exceed `40%` while `seq_conf - key_field_min_prob >= 0.15` (or `seq_conf >= 0.85` with `gap >= 0.25`).
+
+</details>
+
+---
+
+## 5. Strict Mutation Gate & Unconditional Dual-Track 4-Way Fan-Out
+
+<Term id="dual-track-perception" lang="en">Dual-track perception</Term> refuses to treat human conversation as all-or-nothing. Even when a compact model leaks `claims[]` inside a sarcastic remark (`95.0%` poisoning if left unfiltered), the <Term id="strict-mutation-gate" lang="en">Strict Mutation Gate</Term> suppresses hard state mutations (`10.0%` gated on `Q4_K_M`, `5.0%` on `Q8_0`) and quarantines leaked items with explicit reasons — while **Track B** (`SocialSignal`) still preserves tone, summary notes, raw text bytes, deictic bindings, and additive anchors unconditionally.
+
+<figure class="focus-figure">
+<svg class="focus-svg" viewBox="0 0 720 265" role="img" aria-label="Dual-Track Strict Mutation Gate and 4-Way Downstream Fan-Out">
+  <rect x="14" y="88" width="164" height="88" rx="10" fill="var(--bg)" stroke="var(--accent)" stroke-width="1.6" />
+  <text x="96" y="114" text-anchor="middle" fill="var(--text)" font-size="12.5" font-weight="700">CandidateLift</text>
+  <text x="96" y="135" text-anchor="middle" fill="var(--muted)" font-size="10.5">Track B first, Track A second</text>
+  <text x="96" y="154" text-anchor="middle" fill="var(--accent)" font-size="10.5" font-weight="600">Strict Gate + Span Check</text>
+
+  <line x1="178" y1="112" x2="232" y2="54" stroke="var(--accent)" stroke-width="1.7" />
+  <line x1="178" y1="152" x2="232" y2="210" stroke="var(--muted)" stroke-width="1.6" />
+
+  <rect x="232" y="20" width="228" height="72" rx="8" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.5" />
+  <text x="346" y="42" text-anchor="middle" fill="var(--accent)" font-size="12" font-weight="700">Track B: SocialSignal (Always Kept)</text>
+  <text x="346" y="61" text-anchor="middle" fill="var(--text)" font-size="10.5">Tone, humor/banter notes, raw text</text>
+  <text x="346" y="78" text-anchor="middle" fill="var(--muted)" font-size="10">Zero silent message drops</text>
+
+  <rect x="232" y="168" width="228" height="80" rx="8" fill="var(--bg-soft)" stroke="var(--border)" stroke-width="1.5" />
+  <text x="346" y="191" text-anchor="middle" fill="var(--text)" font-size="12" font-weight="700">Track A: Mutation Gate + Cascade</text>
+  <text x="346" y="210" text-anchor="middle" fill="var(--muted)" font-size="10.5">95% -&gt; 10% -&gt; 0% trap poisoning</text>
+  <text x="346" y="229" text-anchor="middle" fill="var(--text)" font-size="10.5">Quarantines jokes, hedges &amp; bad spans</text>
+
+  <line x1="460" y1="56" x2="508" y2="42" stroke="var(--muted)" stroke-width="1.5" />
+  <line x1="460" y1="204" x2="508" y2="96" stroke="var(--accent)" stroke-width="1.6" />
+  <line x1="460" y1="208" x2="508" y2="152" stroke="var(--muted)" stroke-width="1.5" />
+  <line x1="460" y1="216" x2="508" y2="212" stroke="var(--muted)" stroke-width="1.5" />
+
+  <rect x="508" y="18" width="198" height="46" rx="7" fill="var(--bg)" stroke="var(--border)" />
+  <text x="607" y="38" text-anchor="middle" fill="var(--text)" font-size="11.5" font-weight="700">FocusHandoff (bunyan-focus)</text>
+  <text x="607" y="54" text-anchor="middle" fill="var(--muted)" font-size="10">Dialogue act, cues, proposals</text>
+
+  <rect x="508" y="74" width="198" height="48" rx="7" fill="var(--accent-soft)" stroke="var(--accent)" />
+  <text x="607" y="94" text-anchor="middle" fill="var(--accent)" font-size="11.5" font-weight="700">GroundHandoff (bunyan-ground)</text>
+  <text x="607" y="110" text-anchor="middle" fill="var(--text)" font-size="10">Mentions + AcceptLocal raw_claims</text>
+
+  <rect x="508" y="132" width="198" height="46" rx="7" fill="var(--bg)" stroke="var(--border)" />
+  <text x="607" y="152" text-anchor="middle" fill="var(--text)" font-size="11.5" font-weight="700">WakeHandoff (bunyan-wake)</text>
+  <text x="607" y="168" text-anchor="middle" fill="var(--muted)" font-size="10">Urgency, surprise, requires_escalation</text>
+
+  <rect x="508" y="188" width="198" height="50" rx="7" fill="var(--bg)" stroke="var(--border)" />
+  <text x="607" y="208" text-anchor="middle" fill="var(--text)" font-size="11.5" font-weight="700">ProvenanceHandoff</text>
+  <text x="607" y="225" text-anchor="middle" fill="var(--muted)" font-size="10">UTF-8 spans, model &amp; margin audit</text>
+</svg>
+<figcaption>Figure 5: Strict Track A gating guarantees GroundHandoff receives raw_claims only when every check AND AcceptLocal pass, while Track B and Focus/Wake/Provenance never drop context.</figcaption>
+</figure>
+
+---
+
+## 6. 3-Way Risk-Coverage Cascade (`AcceptLocal | Escalate | Abstain`)
+
+Combining online <Term id="ece-calibration" lang="en">Platt calibration</Term>, finite-sample <Term id="split-conformal-thresholds" lang="en">split-conformal thresholds</Term>, and a closed-form <Term id="bayes-risk-gate" lang="en">Bayes risk gate</Term> turns calibrated decision-token margins into a <Term id="risk-coverage-cascade" lang="en">Risk-Coverage cascade</Term>:
+
+- **$\hat{p} \ge \tau_{\text{high}}$** (with `mutation_gate_margin >= 0.75` and verified UTF-8 spans): **`AcceptLocal`** — handle completely at `~$0` API cost.
+- **$\tau_{\text{low}} \le \hat{p} < \tau_{\text{high}}$** (or borderline margin / span mismatch): **`Escalate`** to a stronger frontier model.
+- **$\hat{p} < \tau_{\text{low}}$**: **`Abstain`** safely without mutating beliefs or paying escalation overhead.
+
+<figure class="focus-figure">
+<svg class="focus-svg" viewBox="0 0 720 245" role="img" aria-label="Risk-Coverage Cascade curve showing remaining poisoning versus escalation percentage">
+  <rect x="10" y="14" width="700" height="218" rx="10" fill="var(--bg)" stroke="var(--border)" stroke-width="1.5" />
+  <text x="360" y="38" text-anchor="middle" fill="var(--text)" font-size="13.5" font-weight="700">Risk-Coverage Cascade: Gate-Only Trap Poisoning vs. Escalation Budget</text>
+
+  <line x1="78" y1="184" x2="430" y2="184" stroke="var(--muted)" stroke-width="1.4" />
+  <line x1="78" y1="58" x2="78" y2="184" stroke="var(--muted)" stroke-width="1.4" />
+  <text x="68" y="66" text-anchor="end" fill="var(--muted)" font-size="10">10%</text>
+  <text x="68" y="124" text-anchor="end" fill="var(--muted)" font-size="10">5%</text>
+  <text x="68" y="187" text-anchor="end" fill="var(--muted)" font-size="10">0%</text>
+  <text x="78" y="202" text-anchor="middle" fill="var(--muted)" font-size="10">0% esc</text>
+  <text x="218" y="202" text-anchor="middle" fill="var(--muted)" font-size="10">20% esc</text>
+  <text x="288" y="202" text-anchor="middle" fill="var(--muted)" font-size="10">30% esc</text>
+  <text x="428" y="202" text-anchor="middle" fill="var(--muted)" font-size="10">50% esc</text>
+
+  <polyline points="78,64 148,124 218,124 288,124 428,124" fill="none" stroke="var(--muted)" stroke-width="2" stroke-dasharray="5 3" />
+  <circle cx="428" cy="124" r="4" fill="var(--muted)" />
+  <text x="342" y="114" fill="var(--muted)" font-size="10.5">seq_mean_logprob (stuck at 5%)</text>
+
+  <polyline points="78,64 148,124 218,124 288,124 428,184" fill="none" stroke="var(--accent)" stroke-width="2.6" />
+  <circle cx="428" cy="184" r="4.5" fill="var(--accent)" />
+  <text x="242" y="164" fill="var(--accent)" font-size="11" font-weight="700">mutation_gate_margin (hits 0.0%)</text>
+
+  <rect x="458" y="58" width="234" height="142" rx="8" fill="var(--bg-soft)" stroke="var(--border)" />
+  <text x="575" y="80" text-anchor="middle" fill="var(--text)" font-size="12" font-weight="700">3-Way Bayes Cutoffs</text>
+  <text x="575" y="102" text-anchor="middle" fill="var(--accent)" font-size="11" font-weight="600">p &gt;= tau_high (0.85): AcceptLocal</text>
+  <text x="575" y="124" text-anchor="middle" fill="var(--text)" font-size="11">tau_low..tau_high: Escalate</text>
+  <text x="575" y="146" text-anchor="middle" fill="var(--muted)" font-size="11">p &lt; tau_low (0.375): Abstain</text>
+  <text x="575" y="172" text-anchor="middle" fill="var(--muted)" font-size="10">Q8_0 reaches 0.0% poison at 30% esc;</text>
+  <text x="575" y="187" text-anchor="middle" fill="var(--muted)" font-size="10">Q4_K_M reaches 0.0% at 50% esc.</text>
+</svg>
+<figcaption>Figure 6: Decision-token margin escalation drives remaining false-belief poisoning cleanly to zero while seq_mean_logprob plateaus at 5% and degrades accepted gate accuracy.</figcaption>
+</figure>
+
+<details>
+<summary>Online Platt SGD, Split-Conformal quantile &amp; Bayes risk derivation (`calibration.rs`)</summary>
+
+Given asymmetric costs $C_{\text{FA}} = 20.0$ (false acceptance), $C_{\text{ESC}} = 3.0$ (frontier escalation), $C_{\text{FR}} = 8.0$ (false rejection), and $C_{\text{ABST}} = 0.0$:
+
+$$
+\tau_{\text{low}} = \frac{C_{\text{ESC}} - C_{\text{ABST}}}{C_{\text{FR}}} = 0.375, \qquad \tau_{\text{high}} = 1 - \frac{C_{\text{ESC}}}{C_{\text{FA}}} = 0.850
+$$
+
+With held-out calibration errors $\{e_1 \le \dots \le e_m\}$ (`!is_correct`), `ConformalThresholds::fit_split_conformal` computes rank $k = \lceil (m + 1)(1 - \alpha) \rceil$ and tightens $\tau_{\text{high}} = \max(\tau_{\text{high}}^{\text{Bayes}}, e_k)$. Online outcomes via `record_outcome(decision_id, was_correct)` refine $\hat{p} = \sigma(a \cdot s + b)$ using L2-regularized SGD on binary log-loss.
+
+</details>
+
+---
+
+## 7. Honest Failure Boundaries & Next Steps
+
+1. **Multi-hop third-person pronouns:** Deterministic binding resolves `"I"`, `"me"`, `"you"`, `"أنا"`, and `"أنت"`; bare unresolved third-person pronouns (`"he"`, `"it"`, `"إياه"`) are safely quarantined unless resolved by the model (`"Rami"`, `"Harbor Logistics"`).
+2. **Deadpan sarcasm without exaggerated cues:** On compact `1.7B` models, deadpan irony remains the hardest class (`30%` exact `DialogueAct` on sarcasm in `v0`), making `mutation_gate_margin` selective escalation essential in production.
+3. **Host-supplied NLI weights:** `EntailmentVerifier` is a synchronous port (`NoopEntailmentVerifier`, `TableEntailmentVerifier`) so hosts wanting a cross-encoder check plug it in without adding ONNX or Python dependencies to the crate.
+
+Ready to inspect the code? Follow the numbered tour inside [`crates/bunyan-perceive/src/lib.rs`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-perceive/src/lib.rs), read [`CONCEPTS.md`](https://github.com/aboudzein/bunyan/blob/main/crates/bunyan-perceive/docs/CONCEPTS.md), or run the bilingual walkthrough:
+
+```bash
+cargo run -p bunyan-perceive --example walkthrough
+```

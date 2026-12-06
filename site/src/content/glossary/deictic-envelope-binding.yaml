@@ -1,0 +1,24 @@
+en:
+  title: "Deictic Envelope Binding"
+  short_intuition: 'Deterministically anchoring `"I"`, `"you"`, `"أنا"`, `"أنت"`, `"tomorrow"`, `"بكرة"`, plus URLs, emails, PRs, and task keys from the envelope before any LLM runs—without ever dropping human prose.'
+  real_life_example: 'When Rami writes `"أنا رح أتابع الشحنة OPS-42 بكرة"` on `2026-12-06`, `resolve_deictic_bindings()` binds `"أنا" -> "Rami"` and `"بكرة" -> "2026-12-07"`, while `DeterministicKeyExtractor` adds `task_key:OPS-42`.'
+  full_explanation: |
+    Pronouns like `"I"`, `"you"`, `"أنا"`, or `"بكرة"` become meaningless strings (`entity: "I"`) if stored directly in a graph database. At the same time, stripping raw prose down to extracted IDs loses conversational nuance.
+
+    `bunyan-perceive` runs two strictly additive pre-model passes on every `PerceptionEnvelope`: `resolve_deictic_bindings()` maps first- and second-person markers to concrete sender/recipient `ExternalKey`s and anchors English/Arabic relative dates to UTC calendar dates, while `DeterministicKeyExtractor` tags URLs, emails, PR refs, task keys, and ISO dates with exact UTF-8 byte offsets.
+
+ar:
+  title: "الربط الإشاري السياقي في المغلف (Deictic Envelope Binding)"
+  short_intuition: "ربط الضمائر («أنا»، «أنت»، `I`، `you`) والتواريخ النسبية («بكرة»، `tomorrow`) والرموز المهيكلة (`URL`، بريد، رقم تذكرة) بهويات وأوقات حقيقية قبل تشغيل النموذج ودون حذف أي كلمة بشرية."
+  real_life_example: "عندما يرسل رامي يوم `2026-12-06`: «أنا رح أتابع الشحنة `OPS-42` بكرة»، تُحوّل `resolve_deictic_bindings()` «أنا» إلى `Rami` و«بكرة» إلى `2026-12-07` وتستخرج `OPS-42` كمعرّف إضافي."
+  full_explanation: |
+    تخزين ادعاء فاعله «أنا» أو «هو» في ذاكرة طويلة الأمد يسبّب التباسًا فوريًا بمجرد خروج الرسالة من سياقها. وفي المقابل، اختزال الرسالة إلى أرقام تذاكر فقط يمحو السياق الاجتماعي.
+
+    تنفّذ `bunyan-perceive` خطوتين حتميتين قبل استدعاء النموذج: الأولى تربط الضمائر الأولى والثانية بهويات المرسل والمستقبل والتواريخ النسبية بالتوقيت العالمي `UTC`، والثانية تستخرج الروابط والبريد وأرقام المهام إضافيًا (`Additive-Only`) مع إزاحات بايت دقيقة.
+
+related:
+  - external-key
+  - verbatim-utf8-span-grounding
+  - sans-io-perception
+modules:
+  - perceive

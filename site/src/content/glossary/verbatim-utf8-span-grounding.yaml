@@ -1,0 +1,24 @@
+en:
+  title: "Verbatim UTF-8 Byte-Span Grounding"
+  short_intuition: "Checking every extracted claim's `evidence_quote` against the original UTF-8 bytes of the incoming message or open proposal—with optional lossless Arabic orthographic folding—instead of accepting model paraphrases."
+  real_life_example: 'In `v0`, `94.67%` (`71/75`) of emitted quotes matched verbatim inside the message and `97.33%` (`73/75`) matched across the envelope, catching `2` fabricated quotes (`2.67%`) deterministically; Arabic `"تم الغاء طلب الشراء"` maps cleanly back to exact UTF-8 byte bounds of `"تمَّ إلغاءُ طَلَبِ الشِّرَاءِ"`.'
+  full_explanation: |
+    Even accurate classifiers sometimes subtly paraphrase an evidence quote or blend wording from background assumptions. Accepting ungrounded quotes pollutes citation graphs and hides hallucinations.
+
+    `verify_span()` first scans exact UTF-8 bytes inside `incoming_message`, then checks active `open_proposals`, `reply_to`, and `recent_turns` when enabled. If exact matching misses on Arabic text, `normalize_arabic_with_map()` folds Alef (`أ/إ/آ/ٱ -> ا`), Teh Marbuta (`ة -> ه`), Alef Maksura (`ى -> ي`), tatweel, and harakat while tracking exact original byte offsets so every returned `(start_byte, end_byte)` slice lands on valid UTF-8 character boundaries.
+
+ar:
+  title: "التحقق الحرفي لمقتطف الإثبات ببايتات UTF-8 (Verbatim UTF-8 Span Grounding)"
+  short_intuition: "التأكد من وجود الاقتباس الذي استخرجه النموذج حرفيًّا داخل بايتات الرسالة أو الاقتراح المفتوح—مع دعم تطبيع الهمزات والتشكيل العربي—بدل قبول إعادة الصياغة المخترعة."
+  real_life_example: 'في تجارب `v0` تطابق `97.33%` (`73/75`) من الاقتباسات داخل المغلف بينما كُشفت حالتا اختلاق (`2.67%`) فورًا؛ وعبارة `"تم الغاء طلب الشراء"` تُربط آليًّا بحدود البايت الدقيقة للنص المشكّل `"تمَّ إلغاءُ طَلَبِ الشِّرَاءِ"`.'
+  full_explanation: |
+    قد يعيد النموذج الصغير صياغة الجملة عند كتابة حقل `evidence_quote` فيُدخل تفاصيل لم يقلها المتحدث. تفحص دالة `verify_span()` وجود النص بالبايت الدقيق داخل الرسالة أولًا ثم الاقتراحات المفتوحة وسياق الرد.
+
+    وفي النصوص العربية، تتجاوز الدالة اختلافات الإملاء الشائعة (`أ/إ/آ -> ا`، `ة -> ه`، `ى -> ي`، وحذف التطويل والتشكيل) مع خريطة إزاحات تعيد موضع `(start_byte, end_byte)` الصالح تمامًا على حدود حروف `UTF-8` الأصلية.
+
+related:
+  - strict-mutation-gate
+  - deictic-envelope-binding
+  - dual-track-perception
+modules:
+  - perceive

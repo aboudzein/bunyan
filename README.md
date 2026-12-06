@@ -22,6 +22,7 @@ Each crate ships a zero-I/O core by default, with optional `sqlite` and `mcp` Ca
 | [`bunyan-compact`](crates/bunyan-compact) | **Live** | Zero-I/O observation masking, epistemic pruning, IB knapsack selection, 4-layer KV-cache stratification, and lossless MemGPT disk paging (+ optional `sqlite` & `mcp` server) | [aboudzein.github.io/bunyan/compact/](https://aboudzein.github.io/bunyan/compact/) |
 | [`bunyan-wake`](crates/bunyan-wake) | **Live** | 3-tier salience cascade, Value of Computation gating, leaky integrate-and-fire coalescing, online `NO_REPLY` calibration, and durable leases (+ optional `sqlite` & `mcp` server) | [aboudzein.github.io/bunyan/wake/](https://aboudzein.github.io/bunyan/wake/) |
 | [`bunyan-focus`](crates/bunyan-focus) | **Live** | Discourse focus stack (Grosz & Sidner), Sticky-CRP 3-way routing + candidate promotion, `ACT-R` activation, dual `Precedence`/`Dominance` DAGs, and 4-tier `MCKP` context packing (+ optional `sqlite` & `mcp` server) | [aboudzein.github.io/bunyan/focus/](https://aboudzein.github.io/bunyan/focus/) |
+| [`bunyan-perceive`](crates/bunyan-perceive) | **Live** | Sans-I/O bilingual perception: constrained `GBNF` grammar export, verbatim UTF-8 byte-span checks, decision-token logprob calibration, strict Track A mutation gating, and typed 4-way fan-out (+ optional `sqlite` & `mcp` server) | [aboudzein.github.io/bunyan/perceive/](https://aboudzein.github.io/bunyan/perceive/) |
 | `bunyan-provenance` | Planned | Claim lineage, excerpt grounding, and verifiable citation graphs | — |
 
 ## Human Reading Guide
@@ -60,6 +61,9 @@ cargo run -p bunyan-wake --example walkthrough
 
 # Run the multi-topic interleaving, DAG rollup, and MCKP packing walkthrough for bunyan-focus
 cargo run -p bunyan-focus --example walkthrough
+
+# Run the bilingual constrained-GBNF, mutation-gating, and decision-token calibration walkthrough for bunyan-perceive
+cargo run -p bunyan-perceive --example walkthrough
 
 # Build local API documentation with zero missing-docs warnings
 cargo doc --workspace --all-features --no-deps --open

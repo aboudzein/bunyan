@@ -1,0 +1,24 @@
+en:
+  title: "Risk-Coverage Cascade"
+  short_intuition: "A selective 3-way policy (`AcceptLocal | Escalate | Abstain`) driven by decision-token margins that sends uncertain messages to a frontier model while keeping easy turns cheap and local."
+  real_life_example: "Escalating the lowest-margin `30%–50%` of messages by `mutation_gate_margin` drives remaining gate-only trap poisoning to `0.0%` (`0/20`) on both `Q4_K_M` (`50%`) and `Q8_0` (`30%`), whereas `seq_mean_logprob` stays stuck at `5%` poisoning."
+  full_explanation: |
+    A local `1.7B` model does not need to be right on `100%` of messages alone—it only needs to know *when* it might be wrong. Given asymmetric error costs `(C_FA, C_ESC, C_FR, C_ABST)` and calibrated decision-token probability `p`, closed-form Bayes cutoffs split predictions into three zones: `AcceptLocal` above `tau_high = 1 - C_ESC / C_FA`, `Escalate` in `[tau_low, tau_high)`, and `Abstain` below `tau_low = (C_ESC - C_ABST) / C_FR`.
+
+    Evaluating the Risk-Coverage curve across `k = 0..n` escalated turns verifies empirically how much risk drops per unit of frontier escalation cost.
+
+ar:
+  title: "سلسلة التغطية والمخاطرة ثلاثية المسارات (Risk-Coverage Cascade)"
+  short_intuition: "سياسة انتقائية بثلاثة قرارات (`AcceptLocal | Escalate | Abstain`) تعتمد على هوامش رموز القرار لتصعيد الحالات المترددة فقط إلى النموذج الأكبر مع إبقاء الأغلبية محلية وسريعة."
+  real_life_example: "عند تصعيد أضعف `30%–50%` من الرسائل حسب `mutation_gate_margin` يهبط التسميم المتبقي إلى `0.0%` (`0/20`)، بينما يظل الترتيب حسب `seq_mean_logprob` عالقًا عند `5%` تسميم مع تراجع دقة القبول."
+  full_explanation: |
+    لا نطلب من نموذج محلي بحجم `1 GB` أن يتفوق وحده في كل رسالة، بل أن يدرك متى يتردد. بالاعتماد على تكلفة الخطأ وتكلفة التصعيد `(C_FA, C_ESC, C_FR)`، تقسّم المعادلة الاحتمالات المعايَرة إلى ثلاث مناطق: قبول محلي (`>= tau_high`)، تصعيد لنموذج أقوى (`[tau_low, tau_high)`)، أو امتناع آمن (`< tau_low`).
+
+    يمسح منحنى `Risk-Coverage` نسب التصعيد من `0%` إلى `50%` ليبين بدقة مقدار انخفاض المخاطرة مقابل كل نسبة تُرسَل للسحابة.
+
+related:
+  - decision-token-logprob-margin
+  - split-conformal-thresholds
+  - bayes-risk-gate
+modules:
+  - perceive

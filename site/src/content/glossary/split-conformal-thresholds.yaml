@@ -1,0 +1,22 @@
+en:
+  title: "Split-Conformal Risk Thresholds"
+  short_intuition: "Using a held-out calibration slice to set the local acceptance cutoff `tau_high` at a finite-sample quantile so false local acceptances stay below target risk `alpha` without distributional assumptions."
+  real_life_example: "Setting `alpha = 0.10` across held-out local predictions selects rank `k = ceil((m + 1) * 0.90)` over calibration errors, moving `tau_high` up automatically whenever small-model errors cluster at mid-range margins."
+  full_explanation: |
+    Static probability cutoffs like `0.80` drift whenever prompts, quantizations (`Q4_K_M` vs `Q8_0`), or chat languages shift. Online Platt scaling smooths raw scores, while **split-conformal calibration** adds finite-sample distribution-free risk control.
+
+    `ConformalThresholds::fit_split_conformal()` collects the scores `{e_1, ..., e_m}` of observed mistakes on a calibration split and sets `tau_high` at the empirical `(1 - alpha)` upper quantile `rank = ceil((m + 1) * (1 - alpha))`, ensuring future misclassified local turns exceed `tau_high` with bounded probability `<= alpha`.
+
+ar:
+  title: "حدود المخاطرة التوافقية المنقسمة (Split-Conformal Risk Thresholds)"
+  short_intuition: "استخدام مجموعة معايرة مستقلة لتحديد حد القبول المحلي `tau_high` عند مئين إحصائي دقيق يضمن بقاء نسبة القبول الخاطئ تحت سقف المخاطرة `alpha` دون افتراضات مسبقة عن التوزيع."
+  real_life_example: "مع استهداف مخاطرة `alpha = 0.10` على بيانات المعايرة، تحسب الدالة الرتبة `ceil((m + 1) * 0.90)` لأخطاء النموذج فترتفع عتبة القبول تلقائيًا إذا كثرت أخطاء التقدير في المنطقة الوسطى."
+  full_explanation: |
+    العتبات الثابتة مثل `0.80` تتآكل بسرعة عند تغيير صياغة التعليمات أو مستوى التكميم (`Q4_K_M` مقابل `Q8_0`) أو لهجة الرسائل. بينما تعاير `Platt` المقياس اللوجستي، تضبط دالة `fit_split_conformal()` الحد الأعلى `tau_high` استنادًا إلى التوزيع التجريبي لأخطاء المعايرة بحيث لا تتجاوز نسبة التسرب المقبول محليًا سقف المخاطرة المطلوب `alpha`.
+
+related:
+  - risk-coverage-cascade
+  - ece-calibration
+  - bayes-risk-gate
+modules:
+  - perceive

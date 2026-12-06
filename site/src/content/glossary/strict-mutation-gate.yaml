@@ -1,0 +1,24 @@
+en:
+  title: "Strict Mutation Gate"
+  short_intuition: "Quarantining every emitted claim unless `should_mutate_belief`, speech act, epistemic modality, open-proposal context, literal social tone, pronoun resolution, and UTF-8 span grounding all pass together."
+  real_life_example: "Small `1.7B` models frequently emit `claims[]` even while outputting `should_mutate_belief: false`—causing `95.0%` (`19/20`) trap poisoning if ingested unfiltered vs `10.0%` (`2/20`) gated (`5.0%` on `Q8_0`) and `0.0%` with margin escalation."
+  full_explanation: |
+    Autoregressive decoders do not automatically erase `claims[]` just because an earlier boolean field evaluated to `false` or `modality` was marked `NonLiteral`. Simply parsing `claims[]` whenever non-empty poisons memory with jokes, conditional `"if we ship..."` remarks, and ambient `"sounds good"` backchannels.
+
+    `evaluate_mutation_gate()` enforces six invariant rules in sequence: `should_mutate_belief == true`, a mutating `DialogueAct`, assertive `EpistemicModality`, non-empty `open_proposals` for `Confirm`, literal Track B tone, and per-claim UTF-8 span + resolved entity checks—routing blocked items to `quarantined_claims` with exact reasons.
+
+ar:
+  title: "بوابة التعديل الصارمة (Strict Mutation Gate)"
+  short_intuition: "حَجْر أي ادعاء يخرجه النموذج وعدم تمريره إلى الذاكرة ما لم تجتمع موافقة `should_mutate_belief` والفعل الحواري واليقينية والسياق والمقتطف الحرفي معًا."
+  real_life_example: "كشفت اختبارات `v0` أن النماذج الصغيرة تكتب أحيانًا ادعاءات داخل `claims[]` رغم وضع `should_mutate_belief: false`؛ مما يسبّب تسميمًا بنسبة `95.0%` (`19/20`) بدون البوابة، وينخفض إلى `10.0%` بالبوابة ثم `0.0%` مع التصعيد بهامش الثقة."
+  full_explanation: |
+    لا يكفي التحقق من وجود عناصر في مصفوفة `claims[]`؛ لأن النموذج قد ينساق في الإكمال التلقائي ويكتب ادعاءً على نكتة أو فرضية شرطية («لو تأخر المورد...») أو مجاملة عابرة («تمام»).
+
+    تتحقق `evaluate_mutation_gate()` من جميع القيود مجتمعة: تفعيل علم التعديل، فعل حواري معدل، صيغة جزم غير افتراضية، وجود اقتراح مفتوح عند استخدام `Confirm`، خلوّ النبرة من السخرية والهزل، وثبوت الاقتباس حرفيًّا وحلّ الضمائر، وتُحوّل أي ادعاء مخالف إلى الحجر مع سبب موثق.
+
+related:
+  - dual-track-perception
+  - verbatim-utf8-span-grounding
+  - risk-coverage-cascade
+modules:
+  - perceive

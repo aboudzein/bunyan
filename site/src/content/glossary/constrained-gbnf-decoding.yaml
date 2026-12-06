@@ -1,0 +1,24 @@
+en:
+  title: "Constrained GBNF Decoding"
+  short_intuition: "Locking every token a compact model emits to a context-free JSON grammar (`GBNF`) so markdown fences, missing fields, and invented labels become impossible."
+  real_life_example: "On a `1.7B` `Q4_K_M` model (`1,048.69 MB`), unconstrained prompts pass strict schema validation only `11.7%` of the time (`7/60`), whereas `export_gbnf_grammar()` hits `100.0%` (`60/60`) and speeds median latency from `1,189.6 ms` to `809.6 ms`."
+  full_explanation: |
+    Small `1B–2B` local language models understand conversational intent well enough to tag tone and facts, yet fail unpredictably on formatting when left unconstrained: wrapping JSON in markdown backticks, chatting before `{`, or hallucinating extra enum names.
+
+    `bunyan-perceive` exports a `llama.cpp`-compatible `GBNF` (GGML BNF) grammar directly from the same canonical Rust variant arrays used to build Draft 2020-12 JSON Schema and `serde` deserialization. At every decoding step, the sampler masks out logits for tokens that cannot continue a valid `CandidateLift`, guaranteeing strict wire compliance before verification even begins.
+
+ar:
+  title: "التوليد المقيَّد بقواعد GBNF (Constrained GBNF Decoding)"
+  short_intuition: "إجبار النموذج المحلي الصغير على إخراج JSON مطابق حرفيًّا للقواعد النحوية دون علامات تنسيق أو حقول ناقصة أو مسميات مخترعة."
+  real_life_example: "مع نموذج `1.7B` مضغوط (`1,048.69 MB`)، نجح الإخراج الحر في `11.7%` فقط (`7/60`)، بينما رفع قيد `GBNF` الالتزام الصارم إلى `100.0%` (`60/60`) وخفّض زمن الاستجابة الوسيط من `1,189.6 ms` إلى `809.6 ms`."
+  full_explanation: |
+    النماذج المحلية الصغيرة تفهم نبرة الحديث ومعناه، لكنها تفشل كثيرًا في التنسيق عندما تُترك حرة: قد تضيف علامات ```json أو جملًا ترحيبية قبل القوس `{` أو تخترع قيمًا غير موجودة في الواجهة.
+
+    تولّد حزمة `bunyan-perceive` قواعد `GBNF` متوافقة مع `llama.cpp` من نفس قوائم القيم المستخدمة في `serde` و`JSON Schema`. أثناء التوليد، يحجب المفسّر أي رمز يكسر البنية المطلوبة، فتخرج النتيجة مطابقة للبروتوكول بنسبة `100%` دائمًا.
+
+related:
+  - sans-io-perception
+  - sequence-mean-logprob-saturation
+  - decision-token-logprob-margin
+modules:
+  - perceive

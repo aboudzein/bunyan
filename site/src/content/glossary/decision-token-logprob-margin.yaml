@@ -1,0 +1,25 @@
+en:
+  title: "Decision-Token Logprob Margin"
+  short_intuition: "Measuring probability and top-2 gap specifically on the semantic decision tokens (`dialogue_act`, `modality`, `polarity`, `should_mutate_belief`) rather than averaging forced JSON punctuation."
+  real_life_example: "Under GBNF decoding on `LFM3-1.7B`, whole-sequence `seq_conf` scores only `AUROC 0.391` on Track A Gate correctness, whereas `key_field_min_prob` reaches `0.720` (`0.738` Q8_0), `gate_geom_prob` hits `0.735`, and `mutation_gate_margin` hits `0.802` on non-poisoning."
+  full_explanation: |
+    Once a model is constrained by a `GBNF` grammar, most generated tokens are fixed syntax (`{`, `"`, `:`, `"dialogue_act"`) whose probabilities approach `1.0`. Only a handful of output spans actually reflect semantic choice: the `dialogue_act`, `modality`, `polarity`, and `should_mutate_belief` values.
+
+    `TokenMarginSignal` aligns generated token byte offsets with those field value spans and computes `field_prob = exp(sum logprob)` plus the semantic top-2 margin `logprob(chosen) - max_{v != chosen_norm} logprob(v)` (ignoring mere whitespace or capitalization duplicates). Calibrating on these semantic tokens cleanly separates confident turns from uncertain traps.
+
+ar:
+  title: "هامش احتمالات رموز القرار (Decision-Token Logprob Margin)"
+  short_intuition: "قياس ثقة النموذج وفارق الصدارة في رموز القرار المعنوية فقط (`dialogue_act` و`should_mutate_belief`) بدل حساب متوسط الرموز الشكلية لـ JSON."
+  real_life_example: "تحت قيد `GBNF`، سجل متوسط التسلسل الكلي `AUROC 0.391` (أسوأ من العشوائية!)، بينما قفزت مؤشرات رموز القرار مثل `key_field_min_prob` إلى `0.720` و`gate_geom_prob` إلى `0.735` و`mutation_gate_margin` إلى `0.802`."
+  full_explanation: |
+    عند استخدام قواعد `GBNF`، تكون معظم الرموز الخارجة أقواسًا وأسماء حقول ثابتة احتمالاتها تقارب `1.0` إجباريًا. القرارات الدلالية الحقيقية تتركز في عدد محدود من القيم: نوع الفعل الحواري، اليقينية، القطبية، وبوابة تعديل الاعتقاد `should_mutate_belief`.
+
+    يُطابق محرك `TokenMarginSignal` مواضع البايت لتلك القيم مع سجل `top_logprobs` ويحسب احتمال كل حقل والفارق اللوغاريتمي أمام أقرب بديل معنوي مختلف، مما يمنح بوابة التصعيد إشارة تمييز حقيقية وعالية الدقة.
+
+related:
+  - sequence-mean-logprob-saturation
+  - constrained-gbnf-decoding
+  - risk-coverage-cascade
+  - ece-calibration
+modules:
+  - perceive
