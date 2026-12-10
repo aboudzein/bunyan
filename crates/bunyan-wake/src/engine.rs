@@ -361,6 +361,29 @@ impl<S: WakeStore, C: SignalClassifier> WakeEngine<S, C> {
         Ok(stats)
     }
 
+    /// Records an `outcome` observed for `source` outside a lease: a host running
+    /// the engine in shadow mode learns from every real wake, including those
+    /// the engine itself would not have made.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`WakeError::Store`] if persistence fails.
+    pub fn record_observed_outcome(
+        &mut self,
+        scope: &ScopeId,
+        source: &SourceKey,
+        outcome: WakeOutcome,
+        at: Timestamp,
+    ) -> Result<SourceStats, WakeError> {
+        let mut stats = self
+            .store
+            .get_source_stats(scope, source)?
+            .unwrap_or_else(|| SourceStats::new(scope.clone(), source.clone()));
+        record_outcome(&mut stats, outcome, &self.config.calibration, at);
+        self.store.upsert_source_stats(stats.clone())?;
+        Ok(stats)
+    }
+
     /// Feeds a person's answer to a [`WakeDecision::Ask`] back into `source`'s
     /// calibration: `wanted == true` (they wanted the agent to look) counts as
     /// [`WakeOutcome::AckActed`], `false` as [`WakeOutcome::AckNoReply`].
@@ -375,18 +398,12 @@ impl<S: WakeStore, C: SignalClassifier> WakeEngine<S, C> {
         wanted: bool,
         at: Timestamp,
     ) -> Result<SourceStats, WakeError> {
-        let mut stats = self
-            .store
-            .get_source_stats(scope, source)?
-            .unwrap_or_else(|| SourceStats::new(scope.clone(), source.clone()));
         let outcome = if wanted {
             WakeOutcome::AckActed
         } else {
             WakeOutcome::AckNoReply
         };
-        record_outcome(&mut stats, outcome, &self.config.calibration, at);
-        self.store.upsert_source_stats(stats.clone())?;
-        Ok(stats)
+        self.record_observed_outcome(scope, source, outcome, at)
     }
 
     /// Fetches calibration statistics for a single `(scope, source)`.
