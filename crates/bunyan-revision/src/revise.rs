@@ -36,7 +36,7 @@
 //!     [`ClaimStatus::Contested`] inside an explicit [`ConflictRecord`] instead of
 //!     silently picking the last writer.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::str::FromStr;
 
@@ -44,7 +44,7 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::claim::{
-    Claim, ClaimId, ClaimStatus, ConflictId, ConflictRecord, ConflictStatus, SourceRef,
+    Authority, Claim, ClaimId, ClaimStatus, ConflictId, ConflictRecord, ConflictStatus, SourceRef,
     valid_intervals_overlap,
 };
 use crate::slot::{Cardinality, Timestamp};
@@ -193,6 +193,87 @@ pub enum RevisionOutcome {
         /// Losing contenders marked [`ClaimStatus::Superseded`].
         superseded_claim_ids: Vec<ClaimId>,
     },
+    /// The claim was kept for audit as [`ClaimStatus::Held`] and changed no belief.
+    Held {
+        /// Held claim ID.
+        claim_id: ClaimId,
+    },
+}
+
+/// What a [`TrustTable`] lets one kind of source do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", tag = "admission", content = "authority")]
+pub enum Admission {
+    /// The source may set values, entrenched at this [`Authority`].
+    Set(Authority),
+    /// The source's claims are recorded as [`ClaimStatus::Held`] and never set a value.
+    Hold,
+}
+
+/// Which kinds of source may set a value, and how entrenched it is.
+///
+/// Following LEDGER's write rules (Islam et al. 2026): users, tools and code
+/// outrank documents, and an assistant's own statements are **held**: kept with
+/// their provenance, never promoted into the belief state on their own. A trusted
+/// source restating the same value is what makes it a belief. Unknown kinds fall
+/// back to `fallback` ([`Admission::Hold`] in [`TrustTable::standard`]).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TrustTable {
+    rules: BTreeMap<String, Admission>,
+    fallback: Admission,
+}
+
+impl Default for TrustTable {
+    fn default() -> Self {
+        Self::standard()
+    }
+}
+
+impl TrustTable {
+    /// `system` → Authoritative, `tool` → Observed, `user` → Reported,
+    /// `document` → Inferred, `assistant` → Hold, anything else → Hold.
+    pub fn standard() -> Self {
+        Self::empty(Admission::Hold)
+            .with_rule("system", Admission::Set(Authority::Authoritative))
+            .with_rule("tool", Admission::Set(Authority::Observed))
+            .with_rule("user", Admission::Set(Authority::Reported))
+            .with_rule("document", Admission::Set(Authority::Inferred))
+            .with_rule("assistant", Admission::Hold)
+    }
+
+    /// A table with no rules, answering `fallback` for every kind.
+    pub fn empty(fallback: Admission) -> Self {
+        Self {
+            rules: BTreeMap::new(),
+            fallback,
+        }
+    }
+
+    /// Sets (or replaces) the rule for `kind` (trimmed, lowercased).
+    #[must_use]
+    pub fn with_rule(mut self, kind: impl AsRef<str>, admission: Admission) -> Self {
+        self.rules
+            .insert(kind.as_ref().trim().to_ascii_lowercase(), admission);
+        self
+    }
+
+    /// What a source of `kind` may do.
+    pub fn admission(&self, kind: &str) -> Admission {
+        self.rules
+            .get(&kind.trim().to_ascii_lowercase())
+            .copied()
+            .unwrap_or(self.fallback)
+    }
+
+    /// Applies the rule for `kind` to `claim`: sets its authority, or marks it
+    /// [`ClaimStatus::Held`].
+    pub fn admit(&self, kind: &str, mut claim: Claim) -> Claim {
+        match self.admission(kind) {
+            Admission::Set(authority) => claim.authority = authority,
+            Admission::Hold => claim.status = ClaimStatus::Held,
+        }
+        claim
+    }
 }
 
 /// Pure, side-effect-free output produced by every revision planning function.
@@ -247,6 +328,18 @@ pub fn plan_revision(
 ) -> RevisionPlan {
     let mut normalized = incoming.clone();
     normalized.confidence = clamp_confidence(normalized.confidence);
+
+    if normalized.status == ClaimStatus::Held {
+        return RevisionPlan {
+            outcome: RevisionOutcome::Held {
+                claim_id: normalized.id.clone(),
+            },
+            new_claim: Some(normalized),
+            updated_claims: Vec::new(),
+            updated_conflicts: Vec::new(),
+            transitions: Vec::new(),
+        };
+    }
 
     let overlapping: Vec<&Claim> = slot_claims
         .iter()

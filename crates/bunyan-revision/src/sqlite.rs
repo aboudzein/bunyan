@@ -119,6 +119,11 @@ CREATE INDEX IF NOT EXISTS idx_invalidation_events_scope
     ON invalidation_events (scope, occurred_at, event_id);
 ";
 
+/// Version 2: a dependency's further support sets, as a JSON list of claim-id lists.
+const SCHEMA_V2: &str = r"
+ALTER TABLE dependencies ADD COLUMN alternatives_json TEXT NOT NULL DEFAULT '[]';
+";
+
 /// SQLite-backed implementation of [`RevisionStore`] featuring WAL journaling,
 /// foreign keys, schema migrations, and an Outbox `invalidation_events` table.
 pub struct SqliteRevisionStore {
@@ -176,26 +181,31 @@ impl SqliteRevisionStore {
             .map_err(sql_err)?;
         conn.execute_batch(SCHEMA_V1).map_err(sql_err)?;
 
-        let existing: Option<i64> = conn
-            .query_row(
-                "SELECT version FROM schema_migrations WHERE version = 1",
-                [],
-                |row| row.get(0),
-            )
-            .optional()
-            .map_err(sql_err)?;
-        if existing.is_none() {
-            conn.execute(
-                "INSERT INTO schema_migrations (version, applied_at) VALUES (1, ?1)",
-                params![Timestamp::now().unix_secs()],
-            )
-            .map_err(sql_err)?;
+        for (version, schema) in [(1_i64, None), (2, Some(SCHEMA_V2))] {
+            let existing: Option<i64> = conn
+                .query_row(
+                    "SELECT version FROM schema_migrations WHERE version = ?1",
+                    params![version],
+                    |row| row.get(0),
+                )
+                .optional()
+                .map_err(sql_err)?;
+            if existing.is_none() {
+                if let Some(schema) = schema {
+                    conn.execute_batch(schema).map_err(sql_err)?;
+                }
+                conn.execute(
+                    "INSERT INTO schema_migrations (version, applied_at) VALUES (?1, ?2)",
+                    params![version, Timestamp::now().unix_secs()],
+                )
+                .map_err(sql_err)?;
+            }
         }
 
         Ok(Self { conn })
     }
 
-    /// Executes `SELECT` to confirm schema version (`1`). Useful in readiness checks.
+    /// Executes `SELECT` to confirm schema version (`2`). Useful in readiness checks.
     ///
     /// # Errors
     ///
@@ -345,10 +355,10 @@ impl RevisionStore for SqliteRevisionStore {
     }
 
     fn upsert_dependency(&mut self, dependency: Dependency) -> Result<(), StoreError> {
-        for claim_id in &dependency.depends_on {
+        for claim_id in dependency.all_claim_ids() {
             if self.get_claim(&dependency.scope, claim_id)?.is_none() {
                 return Err(StoreError::ClaimNotFound {
-                    scope: dependency.scope,
+                    scope: dependency.scope.clone(),
                     claim_id: claim_id.clone(),
                 });
             }
@@ -356,16 +366,20 @@ impl RevisionStore for SqliteRevisionStore {
 
         let upstream_json =
             serde_json::to_string(&dependency.depends_on_dependents).map_err(|e| json_err(&e))?;
+        let alternatives_json =
+            serde_json::to_string(&dependency.alternatives).map_err(|e| json_err(&e))?;
         let tx = self.conn.transaction().map_err(sql_err)?;
         tx.execute(
             "INSERT INTO dependencies (
-                scope, dependent_id, kind, label, depends_on_dependents_json, registered_at
-            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+                scope, dependent_id, kind, label, depends_on_dependents_json, registered_at,
+                alternatives_json
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
             ON CONFLICT(scope, dependent_id) DO UPDATE SET
                 kind = excluded.kind,
                 label = excluded.label,
                 depends_on_dependents_json = excluded.depends_on_dependents_json,
-                registered_at = excluded.registered_at",
+                registered_at = excluded.registered_at,
+                alternatives_json = excluded.alternatives_json",
             params![
                 dependency.scope.as_str(),
                 dependency.dependent_id.as_str(),
@@ -373,6 +387,7 @@ impl RevisionStore for SqliteRevisionStore {
                 dependency.label,
                 upstream_json,
                 dependency.registered_at.unix_secs(),
+                alternatives_json,
             ],
         )
         .map_err(sql_err)?;
@@ -404,7 +419,8 @@ impl RevisionStore for SqliteRevisionStore {
         let mut stmt = self
             .conn
             .prepare(
-                "SELECT scope, dependent_id, kind, label, depends_on_dependents_json, registered_at
+                "SELECT scope, dependent_id, kind, label, depends_on_dependents_json, registered_at,
+                        alternatives_json
                  FROM dependencies
                  WHERE scope = ?1
                  ORDER BY dependent_id ASC",
@@ -419,7 +435,16 @@ impl RevisionStore for SqliteRevisionStore {
                 let label: String = row.get(3)?;
                 let upstream_json: String = row.get(4)?;
                 let registered_at: i64 = row.get(5)?;
-                Ok((scope_s, dep_id_s, kind, label, upstream_json, registered_at))
+                let alternatives_json: String = row.get(6)?;
+                Ok((
+                    scope_s,
+                    dep_id_s,
+                    kind,
+                    label,
+                    upstream_json,
+                    registered_at,
+                    alternatives_json,
+                ))
             })
             .map_err(sql_err)?;
 
@@ -434,10 +459,12 @@ impl RevisionStore for SqliteRevisionStore {
 
         let mut out = Vec::new();
         for row_res in dep_rows {
-            let (scope_s, dep_id_s, kind, label, upstream_json, registered_at) =
+            let (scope_s, dep_id_s, kind, label, upstream_json, registered_at, alternatives_json) =
                 row_res.map_err(sql_err)?;
             let depends_on_dependents: Vec<DependentId> =
                 serde_json::from_str(&upstream_json).map_err(|e| json_err(&e))?;
+            let alternatives: Vec<Vec<ClaimId>> =
+                serde_json::from_str(&alternatives_json).map_err(|e| json_err(&e))?;
 
             let claim_rows = claim_stmt
                 .query_map(params![&scope_s, &dep_id_s], |r| {
@@ -457,6 +484,7 @@ impl RevisionStore for SqliteRevisionStore {
                 kind,
                 label,
                 depends_on,
+                alternatives,
                 depends_on_dependents,
                 registered_at: Timestamp::from_unix_secs(registered_at),
             });

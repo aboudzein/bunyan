@@ -104,7 +104,7 @@ fn claim_believed_bitemporal(
     valid_at: Timestamp,
     recorded_at: Timestamp,
 ) -> bool {
-    if claim.recorded_at > recorded_at {
+    if claim.recorded_at > recorded_at || claim.status == ClaimStatus::Held {
         return false;
     }
 

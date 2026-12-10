@@ -112,9 +112,30 @@ pub fn deterministic_event_id(
 ///
 /// Only transitions whose `from_status == ClaimStatus::Active` or whose `reason`
 /// resolves a contested claim away (`ConflictLost` / `Retracted`) emit invalidations.
+///
+/// Without claim statuses at hand, every claim not leaving `Active` in `transitions`
+/// counts as active when weighing a dependent's other support sets; use
+/// [`cascade_invalidations_with`] to pass the store's real statuses.
 pub fn cascade_invalidations(
     transitions: &[ClaimTransition],
     dependencies: &[Dependency],
+) -> Vec<InvalidationEvent> {
+    let left: BTreeSet<&ClaimId> = transitions
+        .iter()
+        .filter(|tr| tr.to_status != ClaimStatus::Active)
+        .map(|tr| &tr.claim_id)
+        .collect();
+    cascade_invalidations_with(transitions, dependencies, |id| !left.contains(id))
+}
+
+/// [`cascade_invalidations`] with the claims' statuses after `transitions` applied:
+/// `is_active` answers whether a claim is [`ClaimStatus::Active`] now. A dependent one
+/// of whose [support sets](Dependency::support_sets) is still wholly active is not
+/// invalidated (and nothing downstream of it is either).
+pub fn cascade_invalidations_with(
+    transitions: &[ClaimTransition],
+    dependencies: &[Dependency],
+    is_active: impl Fn(&ClaimId) -> bool,
 ) -> Vec<InvalidationEvent> {
     let (by_claim, by_upstream) = index_dependencies(dependencies);
     let mut seen_event_ids: BTreeSet<String> = BTreeSet::new();
@@ -139,6 +160,9 @@ pub fn cascade_invalidations(
 
         if let Some(direct_deps) = by_claim.get(&tr.claim_id) {
             for dep in direct_deps {
+                if dep.has_surviving_support(&is_active) {
+                    continue;
+                }
                 if visited.insert(dep.dependent_id.clone()) {
                     queue.push_back((dep, 0, None));
                 }
@@ -192,10 +216,17 @@ pub fn cascade_invalidations(
 }
 
 /// Evaluates current claim statuses against all registered [`Dependency`] links
-/// inside one scope, returning every dependent justified by at least one non-active
-/// claim (directly or transitively), sorted deterministically.
+/// inside one scope, returning every dependent none of whose support sets is still
+/// wholly active (directly, or through a stale upstream dependent), sorted
+/// deterministically.
 pub fn find_stale_dependents(claims: &[Claim], dependencies: &[Dependency]) -> Vec<StaleDependent> {
     let claim_map: BTreeMap<&ClaimId, &Claim> = claims.iter().map(|c| (&c.id, c)).collect();
+    // A claim this scope does not know is not evidence against a support set.
+    let is_active = |id: &ClaimId| {
+        claim_map
+            .get(id)
+            .is_none_or(|c| c.status == ClaimStatus::Active)
+    };
     let (by_claim, by_upstream) = index_dependencies(dependencies);
     let mut stale_by_dep: BTreeMap<DependentId, StaleDependent> = BTreeMap::new();
 
@@ -208,6 +239,9 @@ pub fn find_stale_dependents(claims: &[Claim], dependencies: &[Dependency]) -> V
 
         if let Some(direct) = by_claim.get(&claim.id) {
             for dep in direct {
+                if dep.has_surviving_support(is_active) {
+                    continue;
+                }
                 if visited.insert(dep.dependent_id.clone()) {
                     queue.push_back((dep, 0, None));
                 }
@@ -301,7 +335,7 @@ fn index_dependencies(dependencies: &[Dependency]) -> DepIndex<'_> {
     let mut by_upstream: BTreeMap<DependentId, Vec<&Dependency>> = BTreeMap::new();
 
     for dep in dependencies {
-        for cid in &dep.depends_on {
+        for cid in dep.all_claim_ids() {
             by_claim.entry(cid.clone()).or_default().push(dep);
         }
         for up in &dep.depends_on_dependents {
@@ -361,5 +395,78 @@ mod tests {
         assert_eq!(events[1].dependent_id, DependentId::new("dep-b"));
         assert_eq!(events[1].propagation_depth, 1);
         assert_eq!(events[1].via_dependent, Some(DependentId::new("dep-a")));
+    }
+
+    fn superseded(id: &str, at: Timestamp) -> ClaimTransition {
+        ClaimTransition {
+            claim_id: ClaimId::new(id),
+            from_status: ClaimStatus::Active,
+            to_status: ClaimStatus::Superseded,
+            reason: TransitionReason::Superseded,
+            at,
+            superseded_by: None,
+        }
+    }
+
+    #[test]
+    fn a_dependent_stays_valid_while_any_support_set_survives() {
+        let scope = ScopeId::new("ci");
+        let t0 = Timestamp::from_ymd(2026, 12, 1);
+        let ask = Dependency::new(
+            scope,
+            "ask-1",
+            "ask",
+            "Merge either PR",
+            vec![ClaimId::new("pr-1-open")],
+            t0,
+        )
+        .or_supported_by(["pr-2-open"]);
+        let deps = vec![ask];
+
+        // Losing the first set alone leaves the second: nothing is invalidated.
+        let first = vec![superseded("pr-1-open", t0.plus_days(1))];
+        assert_eq!(cascade_invalidations(&first, &deps), Vec::new());
+
+        // Once the second goes too (the first already gone), the dependent falls.
+        let second = vec![superseded("pr-2-open", t0.plus_days(2))];
+        let events = cascade_invalidations_with(&second, &deps, |_| false);
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].invalidated_claim_id, ClaimId::new("pr-2-open"));
+    }
+
+    #[test]
+    fn stale_dependents_need_every_support_set_broken() {
+        let scope = ScopeId::new("ci");
+        let slot = crate::slot::SlotKey::functional(scope.clone(), "pr:1", "state");
+        let t0 = Timestamp::from_ymd(2026, 12, 1);
+        let mut gone = Claim::new(
+            "a",
+            slot.clone(),
+            "open",
+            t0,
+            t0,
+            crate::claim::Authority::Inferred,
+        );
+        gone.status = ClaimStatus::Superseded;
+        let alive = Claim::new("b", slot, "open", t0, t0, crate::claim::Authority::Inferred);
+        let dep = Dependency::new(
+            scope.clone(),
+            "d",
+            "ask",
+            "Ask",
+            vec![ClaimId::new("a")],
+            t0,
+        )
+        .or_supported_by(["b"]);
+        assert_eq!(
+            find_stale_dependents(&[gone.clone(), alive.clone()], std::slice::from_ref(&dep)),
+            Vec::new()
+        );
+
+        let mut alive_gone = alive;
+        alive_gone.status = ClaimStatus::Retracted;
+        let stale = find_stale_dependents(&[gone, alive_gone], &[dep]);
+        assert_eq!(stale.len(), 1);
+        assert_eq!(stale[0].reasons.len(), 2);
     }
 }

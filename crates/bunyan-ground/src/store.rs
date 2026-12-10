@@ -321,7 +321,8 @@ pub trait GroundStore {
     fn list_split_events(&self, scope: &ScopeId) -> Result<Vec<SlotSplitEvent>, StoreError>;
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
 struct ScopeBucket {
     next_seq: u64,
     entities: BTreeMap<EntityId, EntityRecord>,
@@ -355,7 +356,10 @@ impl Default for ScopeBucket {
 }
 
 /// Deterministic zero-I/O [`GroundStore`] backed by `BTreeMap`s in memory.
-#[derive(Debug, Clone, Default)]
+///
+/// It serializes whole (every scope's entities, graphs, registry, calibration,
+/// receipts and events), so a host can keep it as one JSON document and load it back.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct InMemoryGroundStore {
     scopes: BTreeMap<ScopeId, ScopeBucket>,
 }
