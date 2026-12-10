@@ -42,7 +42,7 @@ const homeHref = lang === 'ar' ? withBase('/ar/') : withBase('/');
 <header class="site-header">
   <a class="site-name" href={homeHref}>
     <span>{SITE.shortTitle}</span>
-    <span class="arabic-mark" lang="ar" dir="rtl">{SITE.arabicTitle}</span>
+    {lang === 'ar' && <span class="arabic-mark" lang="ar" dir="rtl">{SITE.arabicTitle}</span>}
   </a>
   <nav aria-label={navLabel}>
     {

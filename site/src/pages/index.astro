@@ -30,14 +30,10 @@ const arUrl = `${SITE_ORIGIN}${withBase('/ar/')}`;
 <Base alternates={{ en: enUrl, ar: arUrl }}>
   <section class="intro">
     <div class="glossary-head-top">
-      <h1>
-        <span>Bunyan</span>
-        <span class="arabic-heading" lang="ar" dir="rtl">بُنيان</span>
-      </h1>
+      <h1>Bunyan</h1>
       <LangSwitch lang="en" enHref={withBase('/')} arHref={withBase('/ar/')} />
     </div>
     <div class="epigraph">
-      <p class="epigraph-ar" lang="ar" dir="rtl">البُنيان: البناء المُحكَم يُشدّ بعضه بعضاً</p>
       <p class="epigraph-en">
         <em>Bunyan</em> — a sound structure laid stone upon stone, where each course braces the next.
       </p>
@@ -68,8 +64,8 @@ const arUrl = `${SITE_ORIGIN}${withBase('/ar/')}`;
             <div class="module-links">
               <a href={withBase(`/${mod.id}/`)}>Read explainer →</a>
               {arAvailable.has(mod.data.crateName) && (
-                <a href={withBase(`/ar/${mod.id}/`)} lang="ar" dir="rtl">
-                  العربية ←
+                <a href={withBase(`/ar/${mod.id}/`)} hreflang="ar">
+                  Arabic edition
                 </a>
               )}
               <a href={`${SITE.github}/tree/main/${mod.data.repoPath}`}>Crate source</a>

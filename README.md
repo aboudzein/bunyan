@@ -1,6 +1,5 @@
-# Bunyan — بُنيان
+# Bunyan
 
-> *البُنيان: البناء المُحكَم يُشدّ بعضه بعضاً*  
 > *Bunyan* means a sound structure laid stone upon stone, where each course braces the next.
 
 **Bunyan** is a public multi-crate Rust research workspace of standalone, composable building blocks. Each crate is written for two readers:
