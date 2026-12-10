@@ -192,7 +192,7 @@ fn sqlite_in_memory_and_file_backed_stores_pass_conformance_and_reopen() {
     use std::time::{SystemTime, UNIX_EPOCH};
 
     let mem_sql = SqliteRevisionStore::open_in_memory().expect("open sqlite in-memory");
-    assert_eq!(mem_sql.schema_version().expect("schema version"), 1);
+    assert_eq!(mem_sql.schema_version().expect("schema version"), 2);
     run_full_conformance_suite(mem_sql);
 
     let nonce = SystemTime::now()

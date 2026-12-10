@@ -202,6 +202,12 @@ pub enum ClaimStatus {
     Contested,
     /// Valid-time interval `[valid_from, valid_until)` elapsed as of an expiry sweep.
     Expired,
+    /// Recorded for audit but never part of the belief state: a source the
+    /// [`TrustTable`](crate::revise::TrustTable) does not let set a value (for
+    /// example, an assistant restating its own guess). A held claim never
+    /// supersedes, contests, reinforces or justifies anything; a trusted source
+    /// restating the same value is what makes it a belief.
+    Held,
 }
 
 impl fmt::Display for ClaimStatus {
@@ -212,6 +218,7 @@ impl fmt::Display for ClaimStatus {
             Self::Retracted => "retracted",
             Self::Contested => "contested",
             Self::Expired => "expired",
+            Self::Held => "held",
         };
         f.write_str(s)
     }
@@ -232,6 +239,7 @@ impl FromStr for ClaimStatus {
             "retracted" => Ok(Self::Retracted),
             "contested" => Ok(Self::Contested),
             "expired" => Ok(Self::Expired),
+            "held" => Ok(Self::Held),
             other => Err(ClaimStatusParseError(other.to_owned())),
         }
     }
@@ -426,8 +434,17 @@ pub struct ConflictRecord {
     pub resolution_note: Option<String>,
 }
 
+/// Most support sets one [`Dependency`] may carry: `depends_on` plus up to seven
+/// [`alternatives`](Dependency::alternatives).
+pub const MAX_SUPPORT_SETS: usize = 8;
+
 /// Justification link declaring that a downstream artifact, task, or derived belief
 /// (`dependent_id`) assumes one or more claims (`depends_on`) remain [`ClaimStatus::Active`].
+///
+/// A dependent may hold several **support sets**, as in Doyle's original TMS: `depends_on`
+/// is the first, [`alternatives`](Self::alternatives) the rest. Each set is a conjunction
+/// (every claim in it must stay active); the dependent stays valid while **any** set does,
+/// so losing one premise never invalidates a dependent another set still justifies.
 ///
 /// Derived dependents can also chain onto upstream dependents via `depends_on_dependents`
 /// so Doyle TMS cascading propagates invalidations cleanly across multi-hop DAGs and
@@ -442,8 +459,12 @@ pub struct Dependency {
     pub kind: String,
     /// Human-readable description of the dependent artifact or action.
     pub label: String,
-    /// Direct claim IDs that justify this dependent.
+    /// Direct claim IDs that justify this dependent (its first support set).
     pub depends_on: Vec<ClaimId>,
+    /// Further support sets, each sufficient on its own (at most
+    /// [`MAX_SUPPORT_SETS`]` - 1`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub alternatives: Vec<Vec<ClaimId>>,
     /// Optional upstream dependent IDs whose invalidation transitively invalidates this dependent.
     pub depends_on_dependents: Vec<DependentId>,
     /// Timestamp when the justification link was registered.
@@ -466,9 +487,51 @@ impl Dependency {
             kind: kind.into(),
             label: label.into(),
             depends_on,
+            alternatives: Vec::new(),
             depends_on_dependents: Vec::new(),
             registered_at,
         }
+    }
+
+    /// Adds another support set: the dependent stays valid while this set, or any
+    /// other, remains wholly active. An empty set is ignored.
+    #[must_use]
+    pub fn or_supported_by<I, C>(mut self, set: I) -> Self
+    where
+        I: IntoIterator<Item = C>,
+        C: Into<ClaimId>,
+    {
+        let set: Vec<ClaimId> = set.into_iter().map(Into::into).collect();
+        if !set.is_empty() {
+            self.alternatives.push(set);
+        }
+        self
+    }
+
+    /// Every support set, in order: `depends_on` first (unless it is empty while
+    /// alternatives exist), then each alternative.
+    pub fn support_sets(&self) -> Vec<&[ClaimId]> {
+        let mut sets: Vec<&[ClaimId]> = Vec::with_capacity(1 + self.alternatives.len());
+        if !self.depends_on.is_empty() || self.alternatives.is_empty() {
+            sets.push(&self.depends_on);
+        }
+        sets.extend(self.alternatives.iter().map(Vec::as_slice));
+        sets
+    }
+
+    /// Every claim ID named by any support set (may repeat).
+    pub fn all_claim_ids(&self) -> impl Iterator<Item = &ClaimId> {
+        self.depends_on
+            .iter()
+            .chain(self.alternatives.iter().flatten())
+    }
+
+    /// Whether some support set is still wholly active under `is_active`. A
+    /// dependent with no direct claims (only upstream dependents) always has one.
+    pub fn has_surviving_support(&self, is_active: impl Fn(&ClaimId) -> bool) -> bool {
+        self.support_sets()
+            .iter()
+            .any(|set| set.iter().all(&is_active))
     }
 
     /// Declares upstream dependents whose invalidation transitively cascades to this dependent.

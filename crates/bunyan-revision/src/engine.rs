@@ -13,7 +13,10 @@ use std::collections::BTreeSet;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use crate::claim::{Claim, ClaimId, ConflictId, ConflictRecord, ConflictStatus, Dependency};
+use crate::claim::{
+    Claim, ClaimId, ClaimStatus, ConflictId, ConflictRecord, ConflictStatus, Dependency,
+    MAX_SUPPORT_SETS,
+};
 use crate::query;
 use crate::revise::{self, RevisionOutcome, RevisionPlan, RevisionPolicy};
 use crate::slot::{Cardinality, ScopeId, Timestamp};
@@ -233,10 +236,22 @@ impl<S: RevisionStore> RevisionEngine<S> {
                 "dependency kind and label cannot be empty".to_owned(),
             ));
         }
-        if dependency.depends_on.is_empty() && dependency.depends_on_dependents.is_empty() {
+        if dependency.all_claim_ids().next().is_none()
+            && dependency.depends_on_dependents.is_empty()
+        {
             return Err(RevisionError::InvalidInput(
                 "dependency must reference at least one claim or upstream dependent".to_owned(),
             ));
+        }
+        if dependency.alternatives.iter().any(Vec::is_empty) {
+            return Err(RevisionError::InvalidInput(
+                "an alternative support set cannot be empty".to_owned(),
+            ));
+        }
+        if dependency.support_sets().len() > MAX_SUPPORT_SETS {
+            return Err(RevisionError::InvalidInput(format!(
+                "a dependency holds at most {MAX_SUPPORT_SETS} support sets"
+            )));
         }
         self.store.upsert_dependency(dependency)?;
         Ok(())
@@ -343,7 +358,7 @@ impl<S: RevisionStore> RevisionEngine<S> {
     }
 
     /// Returns every downstream dependent in `scope` whose justifying claims are
-    /// no longer [`ClaimStatus::Active`](crate::claim::ClaimStatus::Active).
+    /// no longer [`ClaimStatus::Active`].
     ///
     /// # Errors
     ///
@@ -386,7 +401,20 @@ impl<S: RevisionStore> RevisionEngine<S> {
         }
 
         let dependencies = self.store.list_dependencies(scope)?;
-        let invalidation_events = tms::cascade_invalidations(&plan.transitions, &dependencies);
+        let invalidation_events = if plan.transitions.is_empty() || dependencies.is_empty() {
+            Vec::new()
+        } else {
+            let active: BTreeSet<ClaimId> = self
+                .store
+                .list_claims(scope)?
+                .into_iter()
+                .filter(|c| c.status == ClaimStatus::Active)
+                .map(|c| c.id)
+                .collect();
+            tms::cascade_invalidations_with(&plan.transitions, &dependencies, |id| {
+                active.contains(id)
+            })
+        };
         if !invalidation_events.is_empty() {
             self.store
                 .append_invalidation_events(&invalidation_events)?;

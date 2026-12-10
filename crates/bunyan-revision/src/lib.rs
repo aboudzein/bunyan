@@ -19,7 +19,12 @@
 //!    and [`ConflictRecord`] preservation whenever concurrent claims clash.
 //! 4. **Doyle TMS Cascades & Transactional Outbox Receipts:** Cycle-safe
 //!    invalidation propagation emitting idempotent [`InvalidationEvent`]s alongside
-//!    every revision receipt.
+//!    every revision receipt. A [`Dependency`] may carry up to [`MAX_SUPPORT_SETS`]
+//!    alternative support sets and stays valid while any one survives.
+//! 5. **Held Claims & Trust Table:** a [`TrustTable`] decides which kinds of source
+//!    may set a value and at what [`Authority`]; the rest are kept as
+//!    [`ClaimStatus::Held`], recorded for audit but never part of the belief state.
+//!    Retraction never deletes, so a retracted claim is its own tombstone.
 //!
 //! ---
 //!
@@ -128,17 +133,17 @@ pub mod sqlite;
 
 pub use claim::{
     Authority, AuthorityParseError, Claim, ClaimId, ClaimStatus, ClaimStatusParseError, ConflictId,
-    ConflictRecord, ConflictStatus, ConflictStatusParseError, Dependency, DependentId, SourceRef,
-    interval_contains, valid_intervals_overlap,
+    ConflictRecord, ConflictStatus, ConflictStatusParseError, Dependency, DependentId,
+    MAX_SUPPORT_SETS, SourceRef, interval_contains, valid_intervals_overlap,
 };
 pub use engine::{RevisionEngine, RevisionError, RevisionReceipt};
 pub use query::{
     active_beliefs, as_of_bitemporal, as_of_valid_time, open_conflicts, stale_dependents,
 };
 pub use revise::{
-    ClaimTransition, RevisionOutcome, RevisionPlan, RevisionPolicy, TransitionReason,
-    TransitionReasonParseError, combine_confidence, plan_conflict_resolution, plan_expirations,
-    plan_retraction, plan_revision,
+    Admission, ClaimTransition, RevisionOutcome, RevisionPlan, RevisionPolicy, TransitionReason,
+    TransitionReasonParseError, TrustTable, combine_confidence, plan_conflict_resolution,
+    plan_expirations, plan_retraction, plan_revision,
 };
 pub use slot::{
     AttributeKey, Cardinality, CardinalityParseError, EntityKey, SECONDS_PER_DAY, SECONDS_PER_HOUR,
@@ -146,8 +151,9 @@ pub use slot::{
 };
 #[cfg(feature = "sqlite")]
 pub use sqlite::SqliteRevisionStore;
-pub use store::{InMemoryRevisionStore, RevisionStore, StoreError};
+pub use store::{InMemoryRevisionStore, RevisionSnapshot, RevisionStore, StoreError};
 pub use tms::{
-    InvalidationEvent, StaleDependent, StaleReason, cascade_invalidations, deterministic_event_id,
-    find_stale_dependents, has_dependency_cycle,
+    InvalidationEvent, StaleDependent, StaleReason, cascade_invalidations,
+    cascade_invalidations_with, deterministic_event_id, find_stale_dependents,
+    has_dependency_cycle,
 };

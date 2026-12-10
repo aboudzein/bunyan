@@ -8,6 +8,7 @@
 
 use std::collections::BTreeMap;
 
+use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::claim::{Claim, ClaimId, ConflictId, ConflictRecord, Dependency, DependentId};
@@ -145,7 +146,11 @@ pub trait RevisionStore {
 
 /// Deterministic, scope-isolated in-memory implementation of [`RevisionStore`]
 /// backed by ordered [`BTreeMap`] collections.
-#[derive(Debug, Default, Clone)]
+///
+/// It serializes as a [`RevisionSnapshot`], so a host can keep the whole store in
+/// one JSON document and load it back.
+#[derive(Debug, Default, Clone, Serialize, Deserialize)]
+#[serde(into = "RevisionSnapshot", from = "RevisionSnapshot")]
 pub struct InMemoryRevisionStore {
     claims: BTreeMap<(ScopeId, ClaimId), Claim>,
     dependencies: BTreeMap<(ScopeId, DependentId), Dependency>,
@@ -157,6 +162,67 @@ impl InMemoryRevisionStore {
     /// Creates an empty in-memory revision store.
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Every record in the store, in key order.
+    pub fn snapshot(&self) -> RevisionSnapshot {
+        self.clone().into()
+    }
+
+    /// Rebuilds a store from a [`RevisionSnapshot`].
+    pub fn from_snapshot(snapshot: RevisionSnapshot) -> Self {
+        snapshot.into()
+    }
+}
+
+/// Serializable copy of an [`InMemoryRevisionStore`]: plain lists, so it fits JSON.
+#[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RevisionSnapshot {
+    /// Every claim, held and closed ones included.
+    pub claims: Vec<Claim>,
+    /// Every registered dependency.
+    pub dependencies: Vec<Dependency>,
+    /// Every conflict record.
+    pub conflicts: Vec<ConflictRecord>,
+    /// The invalidation outbox.
+    pub events: Vec<InvalidationEvent>,
+}
+
+impl From<InMemoryRevisionStore> for RevisionSnapshot {
+    fn from(store: InMemoryRevisionStore) -> Self {
+        Self {
+            claims: store.claims.into_values().collect(),
+            dependencies: store.dependencies.into_values().collect(),
+            conflicts: store.conflicts.into_values().collect(),
+            events: store.events.into_values().collect(),
+        }
+    }
+}
+
+impl From<RevisionSnapshot> for InMemoryRevisionStore {
+    fn from(snapshot: RevisionSnapshot) -> Self {
+        Self {
+            claims: snapshot
+                .claims
+                .into_iter()
+                .map(|c| ((c.slot.scope.clone(), c.id.clone()), c))
+                .collect(),
+            dependencies: snapshot
+                .dependencies
+                .into_iter()
+                .map(|d| ((d.scope.clone(), d.dependent_id.clone()), d))
+                .collect(),
+            conflicts: snapshot
+                .conflicts
+                .into_iter()
+                .map(|c| ((c.scope.clone(), c.id.clone()), c))
+                .collect(),
+            events: snapshot
+                .events
+                .into_iter()
+                .map(|e| ((e.scope.clone(), e.event_id.clone()), e))
+                .collect(),
+        }
     }
 }
 
@@ -190,13 +256,13 @@ impl RevisionStore for InMemoryRevisionStore {
     }
 
     fn upsert_dependency(&mut self, dependency: Dependency) -> Result<(), StoreError> {
-        for claim_id in &dependency.depends_on {
+        for claim_id in dependency.all_claim_ids() {
             if !self
                 .claims
                 .contains_key(&(dependency.scope.clone(), claim_id.clone()))
             {
                 return Err(StoreError::ClaimNotFound {
-                    scope: dependency.scope,
+                    scope: dependency.scope.clone(),
                     claim_id: claim_id.clone(),
                 });
             }
