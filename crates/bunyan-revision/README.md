@@ -2,7 +2,7 @@
 
 **Bi-temporal AGM belief revision, epistemic entrenchment, and Doyle TMS staleness tracking** — written like a clear systems textbook in pure zero-I/O Rust, with Cargo feature-gated SQLite storage (`sqlite`) and an MCP stdio server (`mcp`).
 
-Companion visual explainer & mathematical walkthrough: **[aboudzein.github.io/bunyan/revision/](https://aboudzein.github.io/bunyan/revision/)**
+Companion visual explainer & mathematical walkthrough: **[bunyan.craftnotes.dev/revision/](https://bunyan.craftnotes.dev/revision/)**
 
 ---
 

@@ -2,7 +2,7 @@
 
 **Zero-I/O 3-tier salience cascade, Value of Computation (`VoC`) gating, leaky integrate-and-fire burst coalescing, online `NO_REPLY` calibration, and durable wake leases** — written like a clear systems textbook in pure Rust, with Cargo feature-gated SQLite storage (`sqlite`) and an MCP stdio server (`mcp`).
 
-Companion visual explainer & mathematical walkthrough: **[aboudzein.github.io/bunyan/wake/](https://aboudzein.github.io/bunyan/wake/)**
+Companion visual explainer & mathematical walkthrough: **[bunyan.craftnotes.dev/wake/](https://bunyan.craftnotes.dev/wake/)**
 
 ---
 

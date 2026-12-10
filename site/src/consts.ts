@@ -7,7 +7,7 @@ export const SITE = {
   author: 'aboudzein',
   github: 'https://github.com/aboudzein/bunyan',
   blog: 'https://aboudzein.github.io',
-  basePath: '/bunyan',
+  basePath: '',
 };
 
 export function withBase(path: string): string {

@@ -580,7 +580,7 @@ html[dir='rtl'] .prose details[open] > summary::before {
   font-family: 'Inter';
   font-weight: 400;
   font-display: swap;
-  src: url('/bunyan/fonts/inter-latin-400.woff2') format('woff2');
+  src: url('/fonts/inter-latin-400.woff2') format('woff2');
 }
 
 /* Mermaid diagrams render to inline SVG with neutral theme at build time; invert in dark mode. */

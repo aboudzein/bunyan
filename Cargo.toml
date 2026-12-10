@@ -9,7 +9,7 @@ rust-version = "1.85"
 authors = ["aboudzein"]
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/aboudzein/bunyan"
-homepage = "https://aboudzein.github.io/bunyan/"
+homepage = "https://bunyan.craftnotes.dev/"
 publish = false
 
 [workspace.dependencies]

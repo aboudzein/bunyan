@@ -2,7 +2,7 @@
 
 **Zero-I/O bilingual conversational perception engine** — the seventh pillar in the Bunyan workspace, turning noisy English, Arabic (`MSA` / Levantine), and code-switched messages into calibrated, UTF-8 span-verified, mutation-gated downstream handoffs (`Ground`, `Focus`, `Wake`, `Provenance`) without silently dropping human nuance or trusting saturated whole-sequence logprobs.
 
-Companion visual explainer & mathematical walkthrough: **[aboudzein.github.io/bunyan/perceive/](https://aboudzein.github.io/bunyan/perceive/)**
+Companion visual explainer & mathematical walkthrough: **[bunyan.craftnotes.dev/perceive/](https://bunyan.craftnotes.dev/perceive/)**
 
 ---
 
