@@ -259,6 +259,75 @@ impl InMemoryWakeStore {
     pub fn new() -> Self {
         Self::default()
     }
+
+    /// The state worth keeping across restarts: sequences, open buckets, leases
+    /// not yet completed, and every source's calibration. Signals and completed
+    /// leases are left out (they only deduplicate and audit).
+    pub fn snapshot(&self) -> WakeStoreSnapshot {
+        WakeStoreSnapshot {
+            sequences: self
+                .sequences
+                .iter()
+                .map(|(scope, seq)| (scope.clone(), *seq))
+                .collect(),
+            buckets: self.buckets.values().cloned().collect(),
+            leases: self
+                .leases
+                .values()
+                .filter(|lease| lease.status != LeaseStatus::Completed)
+                .cloned()
+                .collect(),
+            sources: self.sources.values().cloned().collect(),
+        }
+    }
+
+    /// A store holding `snapshot`'s state.
+    pub fn restore(snapshot: WakeStoreSnapshot) -> Self {
+        let mut store = Self::new();
+        for (scope, seq) in snapshot.sequences {
+            store.sequences.insert(scope, seq);
+        }
+        for bucket in snapshot.buckets {
+            store
+                .buckets
+                .insert((bucket.scope.clone(), bucket.target.clone()), bucket);
+        }
+        for lease in snapshot.leases {
+            store
+                .leases
+                .insert((lease.scope.clone(), lease.lease_id.clone()), lease);
+        }
+        for stats in snapshot.sources {
+            store
+                .sources
+                .insert((stats.scope.clone(), stats.source.clone()), stats);
+        }
+        store
+    }
+
+    /// Forgets signals received before `before` and leases completed before it,
+    /// so a long-running host keeps a bounded store.
+    pub fn prune(&mut self, before: Timestamp) {
+        self.signals
+            .retain(|_, signal| signal.received_at >= before);
+        self.leases.retain(|_, lease| {
+            lease.status != LeaseStatus::Completed
+                || lease.completed_at.is_none_or(|at| at >= before)
+        });
+    }
+}
+
+/// Serializable state of an [`InMemoryWakeStore`] ([`InMemoryWakeStore::snapshot`]).
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct WakeStoreSnapshot {
+    /// Lease sequence per scope.
+    pub sequences: Vec<(ScopeId, u64)>,
+    /// Open coalescing and quiet-hours buckets.
+    pub buckets: Vec<PendingBucket>,
+    /// Leases not yet completed.
+    pub leases: Vec<WakeLease>,
+    /// Per-source calibration.
+    pub sources: Vec<SourceStats>,
 }
 
 impl WakeStore for InMemoryWakeStore {

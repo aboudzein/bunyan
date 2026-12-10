@@ -226,6 +226,27 @@ pub enum WakeDecision {
         /// Human-readable explanation.
         reason: String,
     },
+    /// Ask a person one question instead of waking the agent or staying silent
+    /// (only with [`crate::AskConfig::enabled`]; see [`crate::ask`]).
+    ///
+    /// No lease is minted: the host shows the question, and the answer comes
+    /// back through [`crate::WakeEngine::commit_ask_answer`].
+    Ask {
+        /// Calibrated action rate `p` (at or below `act_threshold`).
+        action_p: f64,
+        /// Addressed probability `α` (above `ask_threshold`).
+        addressed_p: f64,
+        /// `1 - κ / (G + C)`.
+        act_threshold: f64,
+        /// `κ / (G + M)`.
+        ask_threshold: f64,
+        /// Expected benefit of waking now (`p * DelayLoss`).
+        expected_benefit: f64,
+        /// Evaluated runtime cost of waking right now.
+        wake_cost: f64,
+        /// Human-readable explanation.
+        reason: String,
+    },
     /// Suppress without waking or buffering.
     Drop {
         /// Explicit deterministic or VoC-floor reason for dropping.

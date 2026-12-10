@@ -23,6 +23,18 @@ Read the crate in exact numerical order from primitives up to the orchestration 
 | 9 | [`docs/ADR-0001-wake-architecture.md`](docs/ADR-0001-wake-architecture.md) | Why zero-I/O core, one-folder-per-pillar Cargo features, typed System-1 classifier port, and explicit leases |
 | 10 | [`examples/walkthrough.rs`](examples/walkthrough.rs) | Runnable 24-hour multi-channel simulation from 02:30 AM quiet hours through burst coalescing, Tier 1 billing escalation, calibration, and crash recovery |
 
+### 2026 upgrades (opt-in)
+
+Three additions from the 2026 literature. All are off by default, so existing callers keep the four classic outcomes and counts that never forget:
+
+| File | What it adds | Switch |
+| --- | --- | --- |
+| [`src/ask.rs`](src/ask.rs) | A fifth outcome, `WakeDecision::Ask`: one question to a person instead of a guess. Latif et al. 2026 (arXiv:2611.23847) closed form: act iff `p > 1 − κ/(G+C)`, ask iff `α > κ/(G+M)`, ties toward silence. `p` is the calibrated source rate, `α` the classifier's `ActionRequired + Critical` mass. Never under the safety floor, never in quiet hours. Answers come back through `WakeEngine::commit_ask_answer`. | `WakeConfig { ask: AskConfig::enabled(), .. }` |
+| [`src/calibrate.rs`](src/calibrate.rs) | **Forgetting**: each update discounts the Beta evidence and the threshold offset by `2^(−Δt/h)` (BRAG half-life step, Movellan et al. 2026), and reads use the same discount (`effective_parameters_at`). **Source-change detection**: a two-sided Bernoulli LR-CUSUM (Page 1954, after Zhou et al. 2026) against `p0 ± shift`; on an alarm the old evidence is cut to 10% and the offset cleared. | `CalibrationConfig::adaptive()` |
+| [`src/fit.rs`](src/fit.rs) | **Fitting the cost constants** from shadow-mode samples (benefit, measured cost, quiet hours, acted vs `NO_REPLY`). An exact `O(n log n)` sweep minimises `λ_FP·wasted + λ_FN·missed` for `base_cost`, then `quiet_hours_penalty`. The report sets the fit against waking on everything and against an equal-budget random gate (Diei 2026). | `fit_cost_constants` |
+
+`InMemoryWakeStore::snapshot` / `restore` / `prune` let a long-running host persist the engine without the SQLite adapter. The SQLite store keeps the forgetting state in schema v2 (`drift_json`).
+
 Feature-gated adapters (all inside this single crate):
 
 | Feature | Modules / Binaries | Dependencies Added |

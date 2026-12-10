@@ -5,11 +5,12 @@
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+use crate::ask::{AskConfig, AskVerdict, act_or_ask, addressed_probability};
 use crate::bucket::{
     BucketConfig, BucketContribution, BucketOutcome, PendingBucket, defer_signal,
     evaluate_threshold, integrate_signal,
 };
-use crate::calibrate::{CalibrationConfig, SourceStats, effective_parameters, record_outcome};
+use crate::calibrate::{CalibrationConfig, SourceStats, effective_parameters_at, record_outcome};
 use crate::cascade::{CascadeConfig, NoopClassifier, SignalClassifier, classify_signal};
 use crate::lease::{LeaseId, LeaseStatus, WakeLease, WakeOutcome, derive_idempotency_key};
 use crate::signal::{
@@ -31,6 +32,9 @@ pub struct WakeConfig {
     pub calibration: CalibrationConfig,
     /// Default exclusive lease TTL in seconds (`300` = 5 minutes).
     pub default_lease_ttl_secs: i64,
+    /// The act / ask / silent rule ([`crate::ask`]); off by default.
+    #[serde(default)]
+    pub ask: AskConfig,
 }
 
 impl Default for WakeConfig {
@@ -41,6 +45,7 @@ impl Default for WakeConfig {
             bucket: BucketConfig::default(),
             calibration: CalibrationConfig::default(),
             default_lease_ttl_secs: 300,
+            ask: AskConfig::default(),
         }
     }
 }
@@ -66,7 +71,10 @@ pub struct IngestReceipt {
     pub threshold_offset: f64,
     /// `true` when the minimum-stakes safety floor prevented damping a high-stakes event.
     pub safety_floor_applied: bool,
-    /// Final attention decision (`WakeNow`, `Coalesce`, `DeferUntil`, or `Drop`).
+    /// Addressed probability `α` (`ActionRequired + Critical` mass) used by the Ask rule.
+    #[serde(default)]
+    pub addressed_p: f64,
+    /// Final attention decision (`WakeNow`, `Ask`, `Coalesce`, `DeferUntil`, or `Drop`).
     pub decision: WakeDecision,
     /// Minted durable [`WakeLease`] when `decision` is [`WakeDecision::WakeNow`].
     pub lease: Option<WakeLease>,
@@ -158,6 +166,7 @@ impl<S: WakeStore, C: SignalClassifier> WakeEngine<S, C> {
                 effective_p: 0.0,
                 threshold_offset: 0.0,
                 safety_floor_applied: false,
+                addressed_p: addressed_probability(&classification.category_probs),
                 classification,
                 lease: None,
             });
@@ -168,10 +177,11 @@ impl<S: WakeStore, C: SignalClassifier> WakeEngine<S, C> {
             &signal.source,
             classification.action_likelihood,
         )?;
-        let cal = effective_parameters(
+        let cal = effective_parameters_at(
             &stats,
             classification.expected_stakes,
             &self.config.calibration,
+            signal.received_at,
         );
         let single_benefit = cal.effective_p
             * delay_loss(
@@ -183,14 +193,28 @@ impl<S: WakeStore, C: SignalClassifier> WakeEngine<S, C> {
         let effective_threshold =
             (cost + cal.effective_threshold_offset).max(self.config.voc.min_wake_cost);
 
-        let (decision, lease) = self.route_signal(
-            &signal,
+        let addressed_p = addressed_probability(&classification.category_probs);
+        let (decision, lease) = if let Some(ask) = self.ask_instead(
             &classification,
             runtime,
+            cal.effective_p,
+            addressed_p,
+            cal.safety_floor_applied,
             single_benefit,
             cost,
             effective_threshold,
-        )?;
+        ) {
+            (ask, None)
+        } else {
+            self.route_signal(
+                &signal,
+                &classification,
+                runtime,
+                single_benefit,
+                cost,
+                effective_threshold,
+            )?
+        };
 
         Ok(IngestReceipt {
             signal_id: signal.id,
@@ -198,6 +222,7 @@ impl<S: WakeStore, C: SignalClassifier> WakeEngine<S, C> {
             effective_p: cal.effective_p,
             threshold_offset: cal.effective_threshold_offset,
             safety_floor_applied: cal.safety_floor_applied,
+            addressed_p,
             decision,
             lease,
         })
@@ -336,6 +361,34 @@ impl<S: WakeStore, C: SignalClassifier> WakeEngine<S, C> {
         Ok(stats)
     }
 
+    /// Feeds a person's answer to a [`WakeDecision::Ask`] back into `source`'s
+    /// calibration: `wanted == true` (they wanted the agent to look) counts as
+    /// [`WakeOutcome::AckActed`], `false` as [`WakeOutcome::AckNoReply`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`WakeError::Store`] if persistence fails.
+    pub fn commit_ask_answer(
+        &mut self,
+        scope: &ScopeId,
+        source: &SourceKey,
+        wanted: bool,
+        at: Timestamp,
+    ) -> Result<SourceStats, WakeError> {
+        let mut stats = self
+            .store
+            .get_source_stats(scope, source)?
+            .unwrap_or_else(|| SourceStats::new(scope.clone(), source.clone()));
+        let outcome = if wanted {
+            WakeOutcome::AckActed
+        } else {
+            WakeOutcome::AckNoReply
+        };
+        record_outcome(&mut stats, outcome, &self.config.calibration, at);
+        self.store.upsert_source_stats(stats.clone())?;
+        Ok(stats)
+    }
+
     /// Fetches calibration statistics for a single `(scope, source)`.
     ///
     /// # Errors
@@ -393,6 +446,57 @@ impl<S: WakeStore, C: SignalClassifier> WakeEngine<S, C> {
         );
         self.store.upsert_source_stats(fresh.clone())?;
         Ok(fresh)
+    }
+
+    /// The Ask rule ([`crate::ask`]), when enabled: ask instead of waking a
+    /// low-confidence high-`VoC` signal, or instead of silently buffering one
+    /// that looks addressed. Never under the safety floor (those always wake),
+    /// never in quiet hours (deferral is kinder), never below `min_stakes`.
+    #[allow(clippy::too_many_arguments)]
+    fn ask_instead(
+        &self,
+        classification: &SignalClassification,
+        runtime: &RuntimeState,
+        action_p: f64,
+        addressed_p: f64,
+        safety_floor_applied: bool,
+        single_benefit: f64,
+        cost: f64,
+        effective_threshold: f64,
+    ) -> Option<WakeDecision> {
+        let cfg = &self.config.ask;
+        if !cfg.enabled
+            || safety_floor_applied
+            || runtime.is_quiet_hours
+            || classification.expected_stakes < cfg.min_stakes
+        {
+            return None;
+        }
+        let th = cfg.thresholds();
+        if act_or_ask(action_p, addressed_p, th) != AskVerdict::Ask {
+            return None;
+        }
+        let would_wake = single_benefit >= effective_threshold;
+        let reason = if would_wake {
+            format!(
+                "worth waking (benefit {single_benefit:.3} >= {effective_threshold:.3}) but action rate {action_p:.3} <= {:.3}: ask instead of guessing",
+                th.act_p
+            )
+        } else {
+            format!(
+                "below the wake threshold but addressed ({addressed_p:.3} > {:.3}): ask instead of staying silent",
+                th.ask_alpha
+            )
+        };
+        Some(WakeDecision::Ask {
+            action_p,
+            addressed_p,
+            act_threshold: th.act_p,
+            ask_threshold: th.ask_alpha,
+            expected_benefit: single_benefit,
+            wake_cost: cost,
+            reason,
+        })
     }
 
     fn route_signal(

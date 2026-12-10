@@ -107,6 +107,9 @@ CREATE TABLE IF NOT EXISTS source_stats (
 );
 ";
 
+/// v2: `drift_json` holds each source's forgetting and CUSUM state.
+const SCHEMA_V2: &str = "ALTER TABLE source_stats ADD COLUMN drift_json TEXT;";
+
 /// SQLite-backed implementation of [`WakeStore`] featuring WAL journaling,
 /// foreign keys, schema migrations, and `(scope, ...)` multi-tenant isolation.
 pub struct SqliteWakeStore {
@@ -179,10 +182,28 @@ impl SqliteWakeStore {
             .map_err(sql_err)?;
         }
 
+        // v2: forgetting / change-detection state per source (JSON `DriftState`).
+        let has_v2: Option<i64> = conn
+            .query_row(
+                "SELECT version FROM schema_migrations WHERE version = 2",
+                [],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(sql_err)?;
+        if has_v2.is_none() {
+            conn.execute_batch(SCHEMA_V2).map_err(sql_err)?;
+            conn.execute(
+                "INSERT INTO schema_migrations (version, applied_at) VALUES (2, ?1)",
+                params![Timestamp::now().unix_secs()],
+            )
+            .map_err(sql_err)?;
+        }
+
         Ok(Self { conn })
     }
 
-    /// Returns the highest applied migration version (`1`).
+    /// Returns the highest applied migration version (`2`).
     ///
     /// # Errors
     ///
@@ -614,7 +635,7 @@ impl WakeStore for SqliteWakeStore {
             .query_row(
                 "SELECT
                     scope, source, alpha_0, beta_0, acted, no_reply,
-                    missed_urgency, threshold_offset, last_updated_at
+                    missed_urgency, threshold_offset, last_updated_at, drift_json
                  FROM source_stats
                  WHERE scope = ?1 AND source = ?2",
                 params![scope.as_str(), source.as_str()],
@@ -632,12 +653,13 @@ impl WakeStore for SqliteWakeStore {
             .map_err(|_| StoreError::Backend("no_reply count overflow".to_owned()))?;
         let missed = i64::try_from(stats.missed_urgency)
             .map_err(|_| StoreError::Backend("missed_urgency count overflow".to_owned()))?;
+        let drift = serde_json::to_string(&stats.drift).map_err(|e| json_err(&e))?;
         self.conn
             .execute(
                 "INSERT INTO source_stats (
                     scope, source, alpha_0, beta_0, acted, no_reply,
-                    missed_urgency, threshold_offset, last_updated_at
-                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+                    missed_urgency, threshold_offset, last_updated_at, drift_json
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
                  ON CONFLICT(scope, source) DO UPDATE SET
                     alpha_0 = excluded.alpha_0,
                     beta_0 = excluded.beta_0,
@@ -645,7 +667,8 @@ impl WakeStore for SqliteWakeStore {
                     no_reply = excluded.no_reply,
                     missed_urgency = excluded.missed_urgency,
                     threshold_offset = excluded.threshold_offset,
-                    last_updated_at = excluded.last_updated_at",
+                    last_updated_at = excluded.last_updated_at,
+                    drift_json = excluded.drift_json",
                 params![
                     stats.scope.as_str(),
                     stats.source.as_str(),
@@ -656,6 +679,7 @@ impl WakeStore for SqliteWakeStore {
                     missed,
                     stats.threshold_offset,
                     stats.last_updated_at.map(Timestamp::unix_secs),
+                    drift,
                 ],
             )
             .map_err(sql_err)?;
@@ -668,7 +692,7 @@ impl WakeStore for SqliteWakeStore {
             .prepare(
                 "SELECT
                     scope, source, alpha_0, beta_0, acted, no_reply,
-                    missed_urgency, threshold_offset, last_updated_at
+                    missed_urgency, threshold_offset, last_updated_at, drift_json
                  FROM source_stats
                  WHERE scope = ?1
                  ORDER BY source ASC",
@@ -887,6 +911,7 @@ fn row_to_source_stats(
     let missed_i: i64 = row.get(6)?;
     let threshold_offset: f64 = row.get(7)?;
     let last_updated_at: Option<i64> = row.get(8)?;
+    let drift_json: Option<String> = row.get(9)?;
 
     Ok((|| {
         let acted = u64::try_from(acted_i)
@@ -895,6 +920,10 @@ fn row_to_source_stats(
             .map_err(|_| StoreError::Backend(format!("negative no_reply {no_reply_i}")))?;
         let missed_urgency = u64::try_from(missed_i)
             .map_err(|_| StoreError::Backend(format!("negative missed_urgency {missed_i}")))?;
+        let drift = match drift_json {
+            Some(text) => serde_json::from_str(&text).map_err(|e| json_err(&e))?,
+            None => crate::calibrate::DriftState::default(),
+        };
         Ok(SourceStats {
             scope: ScopeId::new(scope_s),
             source: SourceKey::new(source_s),
@@ -905,6 +934,7 @@ fn row_to_source_stats(
             missed_urgency,
             threshold_offset,
             last_updated_at: last_updated_at.map(Timestamp::from_unix_secs),
+            drift,
         })
     })())
 }

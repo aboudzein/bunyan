@@ -244,7 +244,7 @@ fn in_memory_wake_store_conformance() {
 #[test]
 fn sqlite_in_memory_wake_store_conformance() {
     let store = bunyan_wake::SqliteWakeStore::open_in_memory().expect("open in memory");
-    assert_eq!(store.schema_version().expect("schema"), 1);
+    assert_eq!(store.schema_version().expect("schema"), 2);
     run_full_conformance_suite(store);
 }
 

@@ -111,10 +111,12 @@
 //! assert_eq!(committed.updated_sources[0].acted, 1);
 //! ```
 
+pub mod ask;
 pub mod bucket;
 pub mod calibrate;
 pub mod cascade;
 pub mod engine;
+pub mod fit;
 pub mod lease;
 pub mod signal;
 #[cfg(feature = "sqlite")]
@@ -122,18 +124,26 @@ pub mod sqlite;
 pub mod store;
 pub mod voc;
 
+pub use ask::{
+    AskConfig, AskThresholds, AskVerdict, act_or_ask, addressed_probability, ask_thresholds,
+};
 pub use bucket::{
     BucketConfig, BucketContribution, BucketOutcome, PendingBucket, decayed_potential,
     defer_signal, evaluate_threshold, integrate_signal,
 };
 pub use calibrate::{
-    CalibratedParams, CalibrationConfig, SourceStats, effective_parameters, record_outcome,
+    CalibratedParams, CalibrationConfig, DriftState, ForgettingConfig, SourceStats,
+    effective_parameters, effective_parameters_at, record_outcome,
 };
 pub use cascade::{
     CascadeConfig, DeterministicStubClassifier, NoopClassifier, SignalClassifier, Tier0Result,
     Tier1Estimate, classify_signal, classify_tier0, hard_deadline_multiplier, urgency_to_tau_secs,
 };
 pub use engine::{CommitReceipt, IngestReceipt, WakeConfig, WakeEngine, WakeError};
+pub use fit::{
+    Confusion, FitConfig, FitReport, FitSample, RandomBaseline, best_threshold, confusion,
+    fit_cost_constants,
+};
 pub use lease::{
     IdempotencyKey, LeaseId, LeaseStatus, LeaseStatusParseError, WakeLease, WakeOutcome,
     WakeOutcomeParseError, derive_idempotency_key,
@@ -146,5 +156,5 @@ pub use signal::{
 };
 #[cfg(feature = "sqlite")]
 pub use sqlite::SqliteWakeStore;
-pub use store::{InMemoryWakeStore, StoreError, WakeStore};
+pub use store::{InMemoryWakeStore, StoreError, WakeStore, WakeStoreSnapshot};
 pub use voc::{RuntimeState, VocConfig, WakeDecision, delay_loss, net_value, wake_cost};
